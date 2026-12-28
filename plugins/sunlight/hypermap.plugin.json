@@ -1,0 +1,8 @@
+{
+  "id": "sunlight",
+  "name": "Soleil & lumière",
+  "version": "1.0.0",
+  "description": "Contrôle l'azimut et la hauteur du soleil : ombrage du relief, reflets sur l'eau et ambiance matin/midi/soir.",
+  "entry": "index.js",
+  "author": "HyperMap"
+}

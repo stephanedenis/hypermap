@@ -1,0 +1,42 @@
+{
+  "name": "hypermap",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HyperMap — carte 3D en relief du sud du Québec : exagération extrême, bassins versants, routes 3D et plugins.",
+  "license": "MIT",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "start": "node server/index.mjs",
+    "start:open": "node server/index.mjs --open",
+    "data:build": "node scripts/build-data.mjs",
+    "data:dem": "node scripts/py.mjs scripts/data/build-dem.py",
+    "data:imagery": "node scripts/py.mjs scripts/data/build-imagery.py",
+    "data:vectors": "node scripts/fetch-vectors.mjs && node scripts/py.mjs scripts/data/build-watermask.py",
+    "data:watermask": "node scripts/py.mjs scripts/data/build-watermask.py",
+    "data:basins": "node scripts/py.mjs scripts/data/build-basins.py && node scripts/pack-basins.mjs",
+    "data:manifest": "node scripts/build-data.mjs manifest verify",
+    "data:verify": "node scripts/build-data.mjs verify",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
+    "screenshots": "node scripts/make-screenshots.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
+    "@types/node": "^24.10.0",
+    "earcut": "^3.0.0",
+    "pbf": "^5.2.1",
+    "playwright-core": "^1.56.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

@@ -1,0 +1,82 @@
+export interface BBox { west: number; south: number; east: number; north: number }
+export interface CameraPreset { id: string; name: string; lon: number; lat: number; distanceKm: number; yaw: number; pitch: number }
+export interface CameraConfig {
+  fov: number; minDistanceKm: number; maxDistanceKm: number; minPitch: number; maxPitch: number; presets: CameraPreset[];
+}
+export interface VectorZoomSummary {
+  zoom: number; url: string; bytes: number; stats: Record<string, number>; triangleCount: number; lineVertices: number; placeCount: number; peakCount: number;
+}
+export interface Manifest {
+  version: number; generatedAt: string;
+  region: { id: string; name: string; bbox: BBox; anchor: { lon: number; lat: number } };
+  projection: { kLon: number; kLat: number; widthKm: number; heightKm: number };
+  dem: { width: number; height: number; heightUrl: string; normalUrl: string; heightBytes: number; normalBytes: number; minMeters: number; maxMeters: number; meanMeters: number; stdMeters: number; source: string; sourceZoom: number };
+  imagery: { url: string; width: number; height: number; attribution: string; bytes: number } | null;
+  water: { maskUrl: string; width: number; height: number; zoom: number; bytes: number; polygonCount: number } | null;
+  vectors: { url: string; attribution: string; zooms: VectorZoomSummary[] };
+  basins: { url: string; metaUrl: string; textureUrl: string; bytes: number; level: number; attribution: string; basinCount: number; labelCount: number } | null;
+  camera: CameraConfig;
+  attributions: string[];
+}
+
+export interface AppState {
+  exaggeration: number;
+  hypsometric: boolean;
+  imagery: boolean;
+  contours: boolean;
+  water: boolean;
+  rivers: boolean;
+  roads: boolean;
+  boundaries: boolean;
+  basins: boolean;
+  basinOpacity: number;
+  basinLabels: boolean;
+  places: boolean;
+  peaks: boolean;
+  sunAzimuth: number;
+  sunElevation: number;
+  autoRotate: boolean;
+  minimap: boolean;
+  [key: string]: unknown;
+}
+
+export const DEFAULT_STATE: AppState = {
+  exaggeration: 12,
+  hypsometric: true,
+  imagery: true,
+  contours: true,
+  water: true,
+  rivers: true,
+  roads: true,
+  boundaries: true,
+  basins: true,
+  basinOpacity: 0.24,
+  basinLabels: true,
+  places: true,
+  peaks: true,
+  sunAzimuth: 315,
+  sunElevation: 38,
+  autoRotate: false,
+  minimap: true,
+};
+
+export interface ProbeInfo {
+  lon: number; lat: number; x: number; y: number; heightMeters: number; basinId: number | null; basinName: string | null;
+}
+export interface Place { name: string; lon: number; lat: number; u: number; v: number; rank: number; cls: string; capital: number }
+export interface Peak { name: string; ele: number; lon: number; lat: number; u: number; v: number; rank: number; cls: string }
+export interface LineRange {
+  id: string; layer: 'river' | 'road' | 'boundary'; style: string; pass: string; order: number; color: string; alpha: number; widthKm: number; start: number; count: number; dash?: [number, number];
+}
+export interface VectorPackMeta {
+  kind: 'vectors'; zoom: number; attribution?: string;
+  lines: { vertices: string; stride: number; vertexCount: number; ranges: LineRange[] };
+  places: Place[]; peaks: Peak[]; stats: Record<string, number>;
+  sections: Record<string, { offset: number; length: number; count: number; type: string; itemSize: number }>;
+}
+export interface BasinLabel { name: string; hybasId: number; u: number; v: number; areaKm2: number; color: string }
+export interface BasinPolygon { hybasId: number; name: string | null; areaKm2: number; rings: [number, number][][] }
+export interface BasinLabelsMeta { level: number; attribution: string; labels: BasinLabel[]; polygons: BasinPolygon[] }
+export interface RawHmpk { meta: any; buffer: ArrayBuffer; binStart: number }
+
+export interface ProjectedPoint { x: number; y: number; visible: boolean; depth: number }

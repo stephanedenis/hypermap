@@ -1,0 +1,133 @@
+{
+  "id": "sud-quebec",
+  "name": "Sud du Québec et régions voisines",
+  "bbox": {
+    "west": -80.5,
+    "south": 43.5,
+    "east": -62.0,
+    "north": 51.0
+  },
+  "anchor": {
+    "lon": -71.25,
+    "lat": 47.25
+  },
+  "heightmap": {
+    "width": 8192,
+    "height": 4096,
+    "zoom": 11,
+    "minMeters": -60,
+    "maxMeters": 3200
+  },
+  "imagery": {
+    "enabled": true,
+    "width": 8192,
+    "height": 4096,
+    "zoom": 10,
+    "quality": 88
+  },
+  "vectors": {
+    "zooms": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "includeMinorRoadsFromZoom": 11,
+    "provider": "openfreemap",
+    "waterMaskZoom": 11
+  },
+  "basins": {
+    "enabled": true,
+    "level": 6,
+    "source": "HydroBASINS v1c (WWF/HydroSHEDS)",
+    "textureWidth": 4096,
+    "textureHeight": 2048
+  },
+  "camera": {
+    "fov": 42,
+    "minDistanceKm": 4,
+    "maxDistanceKm": 2600,
+    "minPitch": 8,
+    "maxPitch": 89.5,
+    "presets": [
+      {
+        "id": "sud-quebec",
+        "name": "Sud du Québec",
+        "lon": -71.3,
+        "lat": 46.9,
+        "distanceKm": 760,
+        "yaw": 0,
+        "pitch": 38
+      },
+      {
+        "id": "montreal",
+        "name": "Grand Montréal",
+        "lon": -73.7,
+        "lat": 45.55,
+        "distanceKm": 170,
+        "yaw": 18,
+        "pitch": 34
+      },
+      {
+        "id": "quebec-charlevoix",
+        "name": "Québec–Charlevoix",
+        "lon": -70.85,
+        "lat": 47.15,
+        "distanceKm": 210,
+        "yaw": -12,
+        "pitch": 32
+      },
+      {
+        "id": "gaspesie",
+        "name": "Gaspésie",
+        "lon": -66.5,
+        "lat": 48.85,
+        "distanceKm": 270,
+        "yaw": -25,
+        "pitch": 34
+      },
+      {
+        "id": "saguenay",
+        "name": "Saguenay–Lac-Saint-Jean",
+        "lon": -71.6,
+        "lat": 48.55,
+        "distanceKm": 260,
+        "yaw": 8,
+        "pitch": 35
+      },
+      {
+        "id": "estrie",
+        "name": "Estrie–Cantons-de-l'Est",
+        "lon": -71.9,
+        "lat": 45.35,
+        "distanceKm": 190,
+        "yaw": 10,
+        "pitch": 36
+      },
+      {
+        "id": "laurentides",
+        "name": "Laurentides–Outaouais",
+        "lon": -75.2,
+        "lat": 46.4,
+        "distanceKm": 260,
+        "yaw": -18,
+        "pitch": 34
+      },
+      {
+        "id": "cote-nord",
+        "name": "Côte-Nord–Manicouagan",
+        "lon": -68.3,
+        "lat": 49.7,
+        "distanceKm": 360,
+        "yaw": 6,
+        "pitch": 36
+      }
+    ]
+  },
+  "waterMask": {
+    "width": 8192,
+    "height": 4096
+  }
+}

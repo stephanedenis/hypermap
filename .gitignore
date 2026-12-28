@@ -1,0 +1,24 @@
+# Dépendances et build
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Données locales générées (plusieurs centaines de Mo) — reconstruire avec « npm run data:build »
+/data/
+/plugins/**/node_modules/
+
+# Environnements et fichiers locaux
+.venv/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+/test-results/
+/playwright-report/
+
+# Python
+__pycache__/
+*.pyc

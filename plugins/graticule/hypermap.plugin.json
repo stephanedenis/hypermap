@@ -1,0 +1,8 @@
+{
+  "id": "graticule",
+  "name": "Graticule",
+  "version": "1.0.0",
+  "description": "Grille de parallèles et méridiens projetée sur le relief, avec latitudes et longitudes en degrés.",
+  "entry": "index.js",
+  "author": "HyperMap"
+}

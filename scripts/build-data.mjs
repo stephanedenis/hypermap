@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+// Orchestre la construction complète des données locales HyperMap.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const region = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/region.json'), 'utf8'));
+const only = new Set(process.argv.slice(2).filter((a) => !a.startsWith('-')).flatMap((a) => a.split(',')));
+const want = (step) => only.size === 0 || only.has(step);
+const t0 = Date.now();
+
+function run(label, cmd, args) {
+  console.log(`\n━━ ${label} ━━`);
+  const r = spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit' });
+  if (r.status !== 0) { console.error(`Échec de l'étape ${label}`); process.exit(r.status ?? 1); }
+}
+
+if (want('dem')) run('MNT', 'node', ['scripts/py.mjs', 'scripts/data/build-dem.py']);
+if (want('imagery')) run('Imagerie satellite', 'node', ['scripts/py.mjs', 'scripts/data/build-imagery.py']);
+if (want('vectors')) run('Tuiles vectorielles', 'node', ['scripts/fetch-vectors.mjs']);
+if (want('watermask')) run('Masque d\'eau', 'node', ['scripts/py.mjs', 'scripts/data/build-watermask.py']);
+if (want('basins')) {
+  run('Bassins versants (découpage)', 'node', ['scripts/py.mjs', 'scripts/data/build-basins.py']);
+  run('Bassins versants (pack)', 'node', ['scripts/pack-basins.mjs']);
+}
+if (want('manifest')) writeManifest();
+if (want('verify')) run('Vérification', 'node', ['scripts/verify-data.mjs']);
+console.log(`\nDonnées prêtes en ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
+
+function readJson(file, fallback = null) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+function size(file) { return fs.existsSync(file) ? fs.statSync(file).size : 0; }
+
+function writeManifest() {
+  const dem = readJson(path.join(ROOT, 'data/dem/meta.json'));
+  if (!dem) throw new Error('data/dem/meta.json absent : lancez d\'abord l\'étape dem');
+  const imagery = readJson(path.join(ROOT, 'data/raster/imagery.json'));
+  const vectorIndex = readJson(path.join(ROOT, 'data/vectors/index.json'), { zooms: [] });
+  const basinsInfo = readJson(path.join(ROOT, 'data/basins/basins.json'));
+  const waterMaskFile = path.join(ROOT, 'data/raster/water-mask.png');
+  const waterMaskExists = fs.existsSync(waterMaskFile);
+  const manifest = {
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    region: { id: region.id, name: region.name, bbox: region.bbox, anchor: region.anchor },
+    projection: { kLon: dem.kLon, kLat: dem.kLat, widthKm: dem.widthKm, heightKm: dem.heightKm },
+    dem: {
+      width: dem.width, height: dem.height, heightUrl: '/data/dem/height.f16', normalUrl: '/data/dem/normal.bin',
+      heightBytes: size(path.join(ROOT, 'data/dem/height.f16')), normalBytes: size(path.join(ROOT, 'data/dem/normal.bin')),
+      minMeters: dem.minMeters, maxMeters: dem.maxMeters, meanMeters: dem.meanMeters, stdMeters: dem.stdMeters,
+      source: dem.source, sourceZoom: dem.sourceZoom,
+    },
+    imagery: imagery ? { url: '/data/raster/imagery.jpg', width: imagery.width, height: imagery.height, attribution: imagery.attribution, bytes: imagery.bytes } : null,
+    vectors: {
+      url: '/data/vectors/index.json', attribution: vectorIndex.attribution || '© OpenStreetMap contributors',
+      zooms: vectorIndex.zooms.map((z) => ({ zoom: z.zoom, url: `/data/${z.file}`, bytes: z.bytes, stats: z.stats, lineVertices: z.lines.vertexCount, placeCount: z.places?.length ?? 0, peakCount: z.peaks?.length ?? 0 })),
+    },
+    water: waterMaskExists ? { maskUrl: '/data/raster/water-mask.png', width: vectorIndex.waterMask?.width ?? 8192, height: vectorIndex.waterMask?.height ?? 4096, zoom: vectorIndex.waterMask?.zoom ?? 11, bytes: size(waterMaskFile), polygonCount: vectorIndex.waterMask?.polygonCount ?? 0 } : null,
+    basins: basinsInfo ? {
+      url: '/data/basins/basins.hmpk', metaUrl: '/data/basins/basins.json', textureUrl: '/data/basins/basin-colors.png',
+      bytes: size(path.join(ROOT, 'data/basins/basins.hmpk')), textureBytes: size(path.join(ROOT, 'data/basins/basin-colors.png')),
+      level: basinsInfo.level, attribution: basinsInfo.attribution, basinCount: basinsInfo.polygons.length, labelCount: basinsInfo.labels.length,
+    } : null,
+    camera: region.camera,
+    attributions: [
+      'Relief : Terrain Tiles (Terrarium) — AWS Open Data / Mapzen',
+      imagery ? `Imagerie : ${imagery.attribution}` : null,
+      'Vecteurs : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap',
+      basinsInfo ? 'Bassins versants : HydroBASINS v1c — WWF / HydroSHEDS' : null,
+    ].filter(Boolean),
+  };
+  const file = path.join(ROOT, 'data/manifest.json');
+  fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
+  console.log(`\nManifeste écrit : ${file} (${(size(file) / 1024).toFixed(1)} Ko)`);
+}

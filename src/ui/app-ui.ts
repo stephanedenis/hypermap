@@ -1,0 +1,333 @@
+import type { Store } from '../core/store';
+import type { PluginHost } from '../core/plugin-host';
+import type { HypermapRenderer, FrameStats } from '../engine/renderer';
+import type { AppState, CameraPreset, Manifest, ProbeInfo } from '../types';
+import type { ControlButton, RegisteredControl } from '../plugin-api';
+import { formatNumberFr } from '../core/math';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Élément DOM manquant : #${id}`);
+  return el as T;
+};
+
+/** Interface DOM : HUD, présets, contrôles déclaratifs des plugins, aide et notifications. */
+export class AppUI {
+  private store: Store<AppState>;
+  private host: PluginHost;
+  private renderer: HypermapRenderer;
+  private manifest: Manifest;
+  private controlUpdaters: Array<() => void> = [];
+  private activePresetId: string | null = null;
+  private toastTimer = 0;
+  private unsubStore: () => void;
+  private unsubRegistry: () => void;
+  private maxPresetsShown = 0;
+
+  constructor(deps: { store: Store<AppState>; host: PluginHost; renderer: HypermapRenderer; manifest: Manifest }) {
+    this.store = deps.store;
+    this.host = deps.host;
+    this.renderer = deps.renderer;
+    this.manifest = deps.manifest;
+    this.bindStaticControls();
+    this.renderStaticInfo();
+    this.renderPresets();
+    this.renderControls();
+    this.renderPluginStatus();
+    this.unsubStore = this.store.subscribe(() => this.onStateChange());
+    this.unsubRegistry = this.host.onChange(() => { this.renderPresets(); this.renderControls(); this.renderPluginStatus(); });
+    this.onStateChange();
+  }
+
+  private bindStaticControls(): void {
+    const range = $<HTMLInputElement>('exag-range');
+    range.addEventListener('input', () => this.store.set('exaggeration', Number(range.value)));
+    const quick = $('exag-presets');
+    quick.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-exag]') as HTMLButtonElement | null;
+      if (btn) this.store.set('exaggeration', Number(btn.dataset.exag));
+    });
+    $('btn-rotate').addEventListener('click', () => this.store.set('autoRotate', !this.store.get('autoRotate')));
+    $('btn-top').addEventListener('click', () => this.renderer.topView());
+    $('btn-reset').addEventListener('click', () => { this.renderer.resetView(); this.setActivePreset(this.manifest.camera.presets[0]?.id ?? null); });
+    $('btn-shot').addEventListener('click', () => void this.saveScreenshot());
+    $('btn-full').addEventListener('click', () => this.toggleFullscreen());
+    $('btn-help').addEventListener('click', () => this.toggleHelp());
+    $('help-close').addEventListener('click', () => this.closeHelp());
+    $('help').addEventListener('click', (e) => { if (e.target === $('help')) this.closeHelp(); });
+    window.addEventListener('fullscreenchange', () => { $('btn-full').classList.toggle('active', Boolean(document.fullscreenElement)); this.renderer.resize(); });
+  }
+
+  private renderStaticInfo(): void {
+    $('attributions').innerHTML = this.manifest.attributions.map((a) => `<span>${escapeHtml(a)}</span>`).join('');
+    $('exag-value').textContent = `${formatExag(this.store.get('exaggeration'))}`;
+    const state = this.store.get('autoRotate');
+    $('btn-rotate').classList.toggle('active', Boolean(state));
+    $('btn-rotate').setAttribute('aria-pressed', String(Boolean(state)));
+  }
+
+  private currentPresets(): CameraPreset[] {
+    return [...this.manifest.camera.presets, ...this.host.presets];
+  }
+
+  private renderPresets(): void {
+    const container = $('presets');
+    const presets = this.currentPresets();
+    const signature = presets.map((p) => p.id).join('|');
+    if (container.dataset.signature === signature) return;
+    container.dataset.signature = signature;
+    container.innerHTML = '';
+    for (const preset of presets) {
+      const btn = document.createElement('button');
+      btn.className = 'preset-btn';
+      btn.dataset.preset = preset.id;
+      btn.textContent = preset.name;
+      btn.title = `${preset.name} — touche ${presets.indexOf(preset) + 1}`;
+      btn.addEventListener('click', () => {
+        this.renderer.goToPreset(preset);
+        this.setActivePreset(preset.id);
+      });
+      container.appendChild(btn);
+    }
+    this.maxPresetsShown = presets.length;
+    this.setActivePreset(this.activePresetId ?? presets[0]?.id ?? null);
+  }
+
+  selectPreset(id: string | null): void { this.setActivePreset(id); }
+  private setActivePreset(id: string | null): void {
+    this.activePresetId = id;
+    for (const el of document.querySelectorAll<HTMLElement>('.preset-btn')) el.classList.toggle('active', el.dataset.preset === id);
+  }
+
+  // ---------------------------------------------------------------- Contrôles des plugins
+  private renderControls(): void {
+    const container = $('plugin-controls');
+    container.innerHTML = '';
+    this.controlUpdaters = [];
+    // Ordre des groupes : ordre d'enregistrement des plugins.
+    const seen = new Set<string>();
+    const groups: Array<{ pluginId: string; title: string; external: boolean; controls: RegisteredControl[] }> = [];
+    for (const info of this.host.infos) {
+      if (seen.has(info.id) || info.status !== 'loaded') continue;
+      seen.add(info.id);
+      const controls = this.host.controls.filter((c) => c.pluginId === info.id).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+      if (controls.length) groups.push({ pluginId: info.id, title: info.name, external: info.origin === 'external', controls });
+    }
+    for (const group of groups) {
+      const section = document.createElement('section');
+      section.className = 'ctrl-group';
+      section.dataset.plugin = group.pluginId;
+      const head = document.createElement('div');
+      head.className = 'group-head';
+      head.innerHTML = `<span class="group-title">${escapeHtml(group.title)}</span>${group.external ? '<span class="ext-badge">plugin externe</span>' : ''}`;
+      section.appendChild(head);
+      for (const control of group.controls) section.appendChild(this.buildControl(control));
+      container.appendChild(section);
+    }
+    this.runUpdaters();
+  }
+
+  private runUpdaters(): void { for (const u of this.controlUpdaters) { try { u(); } catch (err) { console.warn('[UI] mise à jour contrôle:', err); } } }
+
+  private buildControl(control: RegisteredControl): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = `ctrl ctrl-${control.type}`;
+    wrap.dataset.control = `${control.pluginId}/${control.id}`;
+    if (control.type === 'toggle') {
+      const label = document.createElement('label');
+      label.className = 'ctrl-toggle';
+      label.innerHTML = `<span class="ctrl-text"><span class="ctrl-label">${escapeHtml(control.label)}</span>${control.hint ? `<span class="ctrl-hint">${escapeHtml(control.hint)}</span>` : ''}</span>`;
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.className = 'switch-input';
+      label.appendChild(input);
+      const sw = document.createElement('span');
+      sw.className = 'switch';
+      label.appendChild(sw);
+      input.addEventListener('change', () => { control.set?.(input.checked); });
+      wrap.appendChild(label);
+      this.controlUpdaters.push(() => { input.checked = Boolean(control.get?.()); });
+    } else if (control.type === 'slider') {
+      const head = document.createElement('div');
+      head.className = 'ctrl-head';
+      head.innerHTML = `<span class="ctrl-label">${escapeHtml(control.label)}</span>`;
+      const out = document.createElement('output');
+      out.className = 'ctrl-value';
+      head.appendChild(out);
+      wrap.appendChild(head);
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = String(control.min ?? 0); input.max = String(control.max ?? 100); input.step = String(control.step ?? 1);
+      input.setAttribute('aria-label', control.label);
+      input.addEventListener('input', () => { control.set?.(Number(input.value)); });
+      wrap.appendChild(input);
+      if (control.hint) { const hint = document.createElement('div'); hint.className = 'ctrl-hint'; hint.textContent = control.hint; wrap.appendChild(hint); }
+      const update = () => {
+        const v = Number(control.get?.() ?? 0);
+        if (document.activeElement !== input || Math.abs(Number(input.value) - v) > 1e-9) input.value = String(v);
+        out.textContent = control.format ? control.format(v) : `${formatNumberFr(v, Number.isInteger(control.step ?? 1) ? 0 : 1)}${control.unit ?? ''}`;
+      };
+      this.controlUpdaters.push(update);
+    } else if (control.type === 'select') {
+      const head = document.createElement('div');
+      head.className = 'ctrl-head';
+      head.innerHTML = `<span class="ctrl-label">${escapeHtml(control.label)}</span>`;
+      wrap.appendChild(head);
+      const select = document.createElement('select');
+      select.className = 'ctrl-select';
+      for (const opt of control.options ?? []) {
+        const o = document.createElement('option');
+        o.value = opt.value; o.textContent = opt.label; select.appendChild(o);
+      }
+      select.addEventListener('change', () => control.set?.(select.value));
+      wrap.appendChild(select);
+      if (control.hint) { const hint = document.createElement('div'); hint.className = 'ctrl-hint'; hint.textContent = control.hint; wrap.appendChild(hint); }
+      this.controlUpdaters.push(() => { const v = String(control.get?.() ?? ''); if (document.activeElement !== select) select.value = v; });
+    } else if (control.type === 'buttons') {
+      if (control.label) { const head = document.createElement('div'); head.className = 'ctrl-head'; head.innerHTML = `<span class="ctrl-label">${escapeHtml(control.label)}</span>`; wrap.appendChild(head); }
+      const row = document.createElement('div');
+      row.className = 'ctrl-buttons';
+      const buttons = control.buttons ?? [];
+      const els = buttons.map((btn: ControlButton) => {
+        const b = document.createElement('button');
+        b.className = 'mini-btn';
+        b.textContent = btn.label;
+        if (btn.title) b.title = btn.title;
+        b.addEventListener('click', () => void btn.onClick());
+        row.appendChild(b);
+        return b;
+      });
+      wrap.appendChild(row);
+      this.controlUpdaters.push(() => { buttons.forEach((btn, i) => els[i].classList.toggle('active', Boolean(btn.active?.()))); });
+    } else if (control.type === 'note') {
+      const title = control.label ? `<div class="ctrl-label">${escapeHtml(control.label)}</div>` : '';
+      wrap.innerHTML = `${title}<p class="ctrl-note">${escapeHtml(control.text ?? '')}</p>`;
+    }
+    return wrap;
+  }
+
+  private renderPluginStatus(): void {
+    const container = $('plugin-status');
+    const infos = this.host.infos;
+    if (!infos.length) { container.innerHTML = ''; return; }
+    container.innerHTML = '';
+    const details = document.createElement('details');
+    details.className = 'plugin-list';
+    const errors = infos.filter((i) => i.status === 'error').length;
+    details.open = errors > 0;
+    const summary = document.createElement('summary');
+    summary.innerHTML = `<span>Plugins</span><span class="plugin-count">${infos.length} chargés${errors ? ` · ${errors} en erreur` : ''}</span>`;
+    details.appendChild(summary);
+    const list = document.createElement('div');
+    list.className = 'plugin-rows';
+    for (const info of infos) {
+      const row = document.createElement('div');
+      row.className = `plugin-row ${info.status}`;
+      row.title = `${info.name} v${info.version} — ${info.description}${info.error ? `\nERREUR : ${info.error}` : ''}`;
+      row.innerHTML = `<span class="status-dot"></span><span class="plugin-name">${escapeHtml(info.name)}</span><span class="plugin-meta">${info.origin === 'external' ? 'externe' : 'intégré'} · v${escapeHtml(info.version)}</span>`;
+      list.appendChild(row);
+    }
+    details.appendChild(list);
+    container.appendChild(details);
+  }
+
+  private onStateChange(): void {
+    const exag = this.store.get('exaggeration');
+    $('exag-value').textContent = formatExag(exag);
+    const range = $<HTMLInputElement>('exag-range');
+    if (document.activeElement !== range || Math.abs(Number(range.value) - exag) > 1e-9) range.value = String(exag);
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('#exag-presets button')) btn.classList.toggle('active', Math.abs(Number(btn.dataset.exag) - exag) < 1e-6);
+    const rot = Boolean(this.store.get('autoRotate'));
+    $('btn-rotate').classList.toggle('active', rot);
+    $('btn-rotate').setAttribute('aria-pressed', String(rot));
+    this.runUpdaters();
+  }
+
+  // ---------------------------------------------------------------- Boot / HUD / notifications
+  setBootProgress(label: string, fraction: number | null): void {
+    $('boot-status').textContent = label;
+    const bar = $('boot-progress');
+    if (fraction == null) { bar.classList.add('indeterminate'); bar.style.width = '40%'; }
+    else { bar.classList.remove('indeterminate'); bar.style.width = `${Math.max(2, Math.min(100, fraction * 100))}%`; }
+  }
+  showBootError(message: string): void {
+    $('boot-status').textContent = message;
+    $('boot-status').classList.add('error');
+    $('boot-progress').classList.remove('indeterminate');
+    $('boot-progress').style.width = '100%';
+    $('boot-progress').style.background = '#e4572e';
+  }
+  hideBoot(): void {
+    const boot = $('boot');
+    boot.classList.add('done');
+    window.setTimeout(() => boot.classList.add('hidden'), 520);
+  }
+
+  setProbe(probe: ProbeInfo | null): void {
+    if (!probe) {
+      $('probe-coords').textContent = 'Survolez la carte';
+      $('probe-elev').textContent = '—';
+      $('probe-basin').textContent = '—';
+      return;
+    }
+    const lat = `${Math.abs(probe.lat).toFixed(4).replace('.', ',')}° N`;
+    const lon = `${Math.abs(probe.lon).toFixed(4).replace('.', ',')}° O`;
+    $('probe-coords').textContent = `${lat} · ${lon}`;
+    $('probe-elev').textContent = `${formatNumberFr(Math.round(probe.heightMeters))} m`;
+    $('probe-basin').textContent = probe.basinId == null ? 'Bassin : hors données' : `Bassin : ${probe.basinName ?? 'HYBAS ' + probe.basinId}`;
+  }
+
+  setStats(stats: FrameStats): void {
+    const fpsEl = $('stat-fps');
+    fpsEl.textContent = `${Math.round(stats.fps)} FPS`;
+    fpsEl.classList.toggle('bad', stats.fps < 28);
+    fpsEl.classList.toggle('warn', stats.fps >= 28 && stats.fps < 50);
+    $('stat-tris').textContent = `${(stats.triangles / 1e6).toFixed(2).replace('.', ',')} M triangles`;
+    const loading = this.renderer.vectors.isLoading(this.renderer.wantedVectorZoom);
+    const scaleNote = this.renderer.renderScale < 0.995 ? ` (×${this.renderer.renderScale.toFixed(2).replace('.', ',')})` : '';
+    $('stat-res').textContent = `${stats.width}×${stats.height}${scaleNote} · vecteurs z${stats.vectorZoom}${loading ? ' (chargement…)' : ''}`;
+    $('hud-left').title = `${stats.gpu} · ${stats.patches} patches · ${stats.drawCalls} groupes de dessin · ${stats.frameMs.toFixed(1)} ms`;
+  }
+
+  toast(message: string, tone: 'info' | 'error' = 'info'): void {
+    const el = $('toast');
+    el.textContent = message;
+    el.classList.toggle('error', tone === 'error');
+    el.classList.add('show');
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => el.classList.remove('show'), 3400);
+  }
+
+  toggleHelp(): void { $('help').classList.toggle('hidden'); }
+  closeHelp(): void { $('help').classList.add('hidden'); }
+  isHelpOpen(): boolean { return !$('help').classList.contains('hidden'); }
+
+  toggleFullscreen(): void {
+    if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => this.toast('Plein écran indisponible', 'error'));
+    else void document.exitFullscreen?.();
+  }
+
+  async saveScreenshot(): Promise<void> {
+    try {
+      const blob = await this.renderer.screenshot();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+      a.href = url; a.download = `hypermap-${stamp}.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      this.toast('Capture PNG enregistrée');
+    } catch (err) {
+      this.toast(`Capture impossible : ${(err as Error).message}`, 'error');
+    }
+  }
+
+  dispose(): void { this.unsubStore(); this.unsubRegistry(); }
+}
+
+function formatExag(v: number): string {
+  return `${Number.isInteger(v) ? v : v.toFixed(1).replace('.', ',')}×`;
+}
+function escapeHtml(text: string): string {
+  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+}

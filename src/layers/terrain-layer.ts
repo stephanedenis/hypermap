@@ -1,0 +1,367 @@
+import { createProgram, createTexture2DFromData, createTexture2DFromImage, getUniforms, type UniformMap } from '../engine/gl';
+import { sphereInFrustum, type Vec3 } from '../core/math';
+import type { CameraPose } from '../core/camera';
+import type { AppState, Manifest } from '../types';
+
+const GRID = 48;
+const MAX_DEPTH = 8;
+const MAX_PATCHES = 4096;
+const SPLIT_PX = 240;
+const EPS = 1e-9;
+
+const VERTEX = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+layout(location=0) in vec2 aLocal;
+layout(location=1) in float aSkirt;
+layout(location=2) in vec4 iUv;
+layout(location=3) in vec2 iLodDrop;
+uniform sampler2D uHeight;
+uniform mat4 uViewProj;
+uniform vec2 uDomainKm;
+uniform float uExag;
+out vec2 vUv;
+out vec3 vWorld;
+out float vHeightM;
+void main() {
+  vUv = iUv.xy + aLocal * iUv.zw;
+  float h = textureLod(uHeight, vUv, iLodDrop.x).r;
+  float z = h * 0.001 * uExag;
+  if (aSkirt > 0.5) z -= iLodDrop.y * 0.001 * uExag;
+  vec2 xy = vUv * uDomainKm;
+  vWorld = vec3(xy, z);
+  vHeightM = h;
+  gl_Position = uViewProj * vec4(vWorld, 1.0);
+}`;
+
+const FRAGMENT = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+in vec3 vWorld;
+in float vHeightM;
+uniform sampler2D uHeight;
+uniform sampler2D uNormal;
+uniform sampler2D uImagery;
+uniform sampler2D uBasin;
+uniform float uBasinAlpha;
+uniform sampler2D uWaterMask;
+uniform float uWaterEnabled;
+uniform float uTime;
+uniform vec3 uCameraPos;
+uniform vec3 uSunDir;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uExag;
+uniform float uUseImagery;
+uniform float uUseHypso;
+uniform float uContours;
+uniform float uContourStrength;
+out vec4 outColor;
+
+vec3 hypo(float h) {
+  vec3 c = mix(vec3(0.10, 0.26, 0.31), vec3(0.22, 0.41, 0.29), smoothstep(-60.0, 10.0, h));
+  c = mix(c, vec3(0.35, 0.52, 0.33), smoothstep(10.0, 160.0, h));
+  c = mix(c, vec3(0.57, 0.62, 0.38), smoothstep(160.0, 380.0, h));
+  c = mix(c, vec3(0.76, 0.66, 0.43), smoothstep(380.0, 580.0, h));
+  c = mix(c, vec3(0.72, 0.53, 0.37), smoothstep(580.0, 800.0, h));
+  c = mix(c, vec3(0.59, 0.46, 0.41), smoothstep(800.0, 1050.0, h));
+  c = mix(c, vec3(0.72, 0.66, 0.63), smoothstep(1050.0, 1350.0, h));
+  c = mix(c, vec3(0.90, 0.88, 0.85), smoothstep(1350.0, 1700.0, h));
+  c = mix(c, vec3(1.0, 1.0, 1.0), smoothstep(1700.0, 2000.0, h));
+  return c;
+}
+
+void main() {
+  vec2 nr = texture(uNormal, vUv).rg * 2.0 - 1.0;
+  float nz = sqrt(max(0.035, 1.0 - dot(nr, nr)));
+  float nExag = min(uExag, 10.0);
+  vec3 n = normalize(vec3(nr.x * nExag, nr.y * nExag, nz));
+
+  float hf = texture(uHeight, vUv).r;
+  vec3 img = texture(uImagery, vUv).rgb;
+  img = clamp((img - 0.5) * 1.1 + 0.5, 0.0, 1.0);
+  vec3 hyp = hypo(vHeightM);
+  vec3 base;
+  if (uUseImagery > 0.5 && uUseHypso > 0.5) base = mix(img, hyp, 0.44);
+  else if (uUseImagery > 0.5) base = img;
+  else if (uUseHypso > 0.5) base = hyp;
+  else base = mix(img, vec3(0.42, 0.46, 0.39), 0.6);
+
+  // Bassins versants : teinte peinte sur le terrain (aucune géométrie supplémentaire, aucun conflit de profondeur).
+  if (uBasinAlpha > 0.001) {
+    vec4 bt = texture(uBasin, vUv);
+    base = mix(base, bt.rgb, clamp(uBasinAlpha * bt.a, 0.0, 0.88));
+  }
+
+  // Relief : lumière directionnelle souple + occlusion de vallée à basse fréquence.
+  float ndl = max(dot(n, uSunDir), 0.0);
+  float wrap = clamp((dot(n, uSunDir) + 0.28) / 1.28, 0.0, 1.0);
+  float diff = mix(wrap, ndl, 0.35);
+  float cav = clamp((textureLod(uHeight, vUv, 5.0).r - hf) / 480.0, -0.2, 0.16);
+  float shade = 0.40 + (0.68 + 0.5 * uSunDir.z) * diff + cav;
+  vec3 col = base * shade;
+
+  // Reflet spéculaire discret sur les crêtes.
+  vec3 V = normalize(uCameraPos - vWorld);
+  vec3 H = normalize(V + uSunDir);
+  float spec = pow(max(dot(n, H), 0.0), 36.0) * 0.07 * max(uSunDir.z, 0.0);
+  col += vec3(1.0, 0.95, 0.86) * spec;
+
+  // Courbes de niveau : 100 m (fines) et 500 m (maîtresses), anti-aliasées par dérivée.
+  if (uContours > 0.5) {
+    float hv = hf / 100.0;
+    float fw = fwidth(hv);
+    float dmin = abs(fract(hv - 0.5) - 0.5) / max(fw, 1e-5);
+    float minor = (1.0 - smoothstep(0.0, 1.25, dmin)) * (1.0 - smoothstep(0.16, 0.55, fw));
+    float hm = hf / 500.0;
+    float fwm = fwidth(hm);
+    float dmaj = abs(fract(hm - 0.5) - 0.5) / max(fwm, 1e-5);
+    float major = (1.0 - smoothstep(0.0, 1.9, dmaj)) * (1.0 - smoothstep(0.3, 0.8, fwm));
+    float a = max(minor * 0.30, major * 0.62) * uContourStrength;
+    col = mix(col, vec3(0.06, 0.055, 0.045), a);
+  }
+
+  float dist = distance(vWorld, uCameraPos);
+
+  // Eau : masque rasterisé (lacs, fleuve, rivières, océan) appliqué ici, sur le relief réel.
+  // Aucune géométrie d'eau : les surfaces restent parfaitement planes et suivent le MNT.
+  float wm = texture(uWaterMask, vUv).r * uWaterEnabled;
+  float waterMix = smoothstep(0.32, 0.62, wm);
+  if (waterMix > 0.001) {
+    vec2 p = vWorld.xy;
+    float t = uTime * 0.35;
+    float rip = 1.0 - smoothstep(90.0, 720.0, dist);
+    vec2 grad = vec2(
+      cos(p.x * 0.42 + p.y * 0.18 + t) * 0.030 + cos(p.x * 0.9 - p.y * 0.55 + t * 1.3) * 0.014,
+      cos(p.y * 0.5 - p.x * 0.15 - t * 0.8) * 0.030 + sin(p.x * 0.6 + p.y * 0.85 - t) * 0.014
+    ) * (0.18 + 0.82 * rip);
+    vec3 wn = normalize(vec3(-grad.x, -grad.y, 1.0));
+    vec3 V = normalize(uCameraPos - vWorld);
+    float fres = pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 3.0);
+    vec3 waterCol = mix(vec3(0.035, 0.155, 0.265), vec3(0.09, 0.33, 0.50), 0.28 + 0.5 * fres);
+    vec3 H = normalize(V + uSunDir);
+    float spec = pow(max(dot(wn, H), 0.0), 64.0) * (0.22 + 0.35 * uSunDir.z) * (0.35 + 0.65 * rip);
+    waterCol += vec3(1.0, 0.94, 0.82) * spec;
+    col = mix(col, waterCol, waterMix);
+  }
+
+  // Brume atmosphérique.
+  float fog = 1.0 - exp(-dist * uFogDensity);
+  col = mix(col, uFogColor, clamp(fog, 0.0, 0.82));
+  outColor = vec4(col, 1.0);
+}`;
+
+interface PatchInstance { u0: number; v0: number; du: number; dv: number; lod: number; drop: number }
+
+export class TerrainLayer {
+  private gl!: WebGL2RenderingContext;
+  private manifest!: Manifest;
+  private program!: WebGLProgram;
+  private uniforms!: UniformMap;
+  private vao!: WebGLVertexArrayObject;
+  private indexCount = 0;
+  private instanceBuffer!: WebGLBuffer;
+  private instanceData = new Float32Array(MAX_PATCHES * 6);
+  private instanceCount = 0;
+  private heightTex!: WebGLTexture;
+  private normalTex!: WebGLTexture;
+  private imageryTex: WebGLTexture | null = null;
+  private basinTex: WebGLTexture | null = null;
+  private waterMaskTex: WebGLTexture | null = null;
+  private widthKm = 1;
+  private heightKm = 1;
+  private maxElevationKm = 3;
+  renderTriangles = 0;
+  patchCount = 0;
+  private scratch: PatchInstance = { u0: 0, v0: 0, du: 1, dv: 1, lod: 0, drop: 0 };
+  get heightTexture(): WebGLTexture { return this.heightTex; }
+  get basinTexture(): WebGLTexture | null { return this.basinTex; }
+
+  init(gl: WebGL2RenderingContext, manifest: Manifest, heightBuffer: ArrayBuffer, normalBuffer: ArrayBuffer, imagery: TexImageSource | null, basinImage: TexImageSource | null = null, waterMaskImage: TexImageSource | null = null): void {
+    this.gl = gl;
+    this.manifest = manifest;
+    this.widthKm = manifest.projection.widthKm;
+    this.heightKm = manifest.projection.heightKm;
+    this.maxElevationKm = manifest.dem.maxMeters / 1000;
+    const W = manifest.dem.width, H = manifest.dem.height;
+
+    this.program = createProgram(gl, VERTEX, FRAGMENT, 'terrain');
+    this.uniforms = getUniforms(gl, this.program, [
+      'uHeight', 'uNormal', 'uImagery', 'uViewProj', 'uDomainKm', 'uExag', 'uCameraPos', 'uSunDir',
+      'uFogColor', 'uFogDensity', 'uUseImagery', 'uUseHypso', 'uContours', 'uContourStrength', 'uBasin', 'uBasinAlpha',
+      'uWaterMask', 'uWaterEnabled', 'uTime',
+    ]);
+
+    const half = new Uint16Array(heightBuffer);
+    this.heightTex = createTexture2DFromData(gl, W, H, gl.R16F, gl.RED, gl.HALF_FLOAT, half, { mipmaps: true, filter: gl.LINEAR });
+    const normal = new Uint8Array(normalBuffer);
+    this.normalTex = createTexture2DFromData(gl, W, H, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, normal, { mipmaps: true, filter: gl.LINEAR });
+    if (imagery) this.imageryTex = createTexture2DFromImage(gl, imagery, { mipmaps: true, srgb: false });
+    if (basinImage) this.basinTex = createTexture2DFromImage(gl, basinImage, { mipmaps: true, srgb: false });
+    if (waterMaskImage) this.waterMaskTex = createTexture2DFromImage(gl, waterMaskImage, { mipmaps: true, srgb: false });
+    // Si l'extension de rendu flottant n'est pas là, generateMipmap(R16F) peut échouer : on le signale.
+    const err = gl.getError();
+    if (err !== gl.NO_ERROR) console.warn(`[terrain] erreur GL après upload des textures : 0x${err.toString(16)}`);
+
+    this.buildTemplate();
+  }
+
+  private buildTemplate(): void {
+    const gl = this.gl, G = GRID;
+    const verts: number[] = [];
+    const idx: number[] = [];
+    const gridIndex = (i: number, j: number) => j * (G + 1) + i;
+    for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) verts.push(i / G, j / G, 0);
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+      const a = gridIndex(i, j), b = gridIndex(i + 1, j), c = gridIndex(i, j + 1), d = gridIndex(i + 1, j + 1);
+      idx.push(a, b, c, b, d, c);
+    }
+    let next = (G + 1) * (G + 1);
+    const addSkirt = (edgeIndex: (k: number) => [number, number], reversed = false) => {
+      const base = next;
+      for (let k = 0; k <= G; k++) {
+        const [i, j] = edgeIndex(k);
+        verts.push(i / G, j / G, 1);
+        next++;
+      }
+      for (let k = 0; k < G; k++) {
+        const t0 = k, t1 = k + 1;
+        const e0 = edgeIndex(t0), e1 = edgeIndex(t1);
+        const topA = gridIndex(e0[0], e0[1]), topB = gridIndex(e1[0], e1[1]);
+        const botA = base + t0, botB = base + t1;
+        if (reversed) idx.push(topA, topB, botA, topB, botB, botA);
+        else idx.push(topA, botA, topB, topB, botA, botB);
+      }
+    };
+    addSkirt((k) => [k, 0]);
+    addSkirt((k) => [k, G], true);
+    addSkirt((k) => [0, k], true);
+    addSkirt((k) => [G, k]);
+
+    this.vao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.vao);
+    const vbo = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 12, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 12, 8);
+    const ibo = gl.createBuffer()!;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+    this.indexCount = idx.length;
+
+    this.instanceBuffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 2, gl.FLOAT, false, 24, 16);
+    gl.vertexAttribDivisor(3, 1);
+    gl.bindVertexArray(null);
+  }
+
+  update(pose: CameraPose, exaggeration: number): void {
+    const W = this.widthKm, H = this.heightKm;
+    const maxZ = this.maxElevationKm * exaggeration;
+    const focal = pose.focalPx;
+    const cam = pose.position;
+    const data = this.instanceData;
+    let count = 0;
+    const halfDiagRoot = 0.5 * Math.hypot(W, H);
+
+    const visit = (u0: number, v0: number, du: number, depth: number) => {
+      const cu = u0 + du * 0.5, cv = v0 + du * 0.5;
+      const cx = cu * W, cy = cv * H;
+      const halfDiag = halfDiagRoot * du;
+      const radius = Math.hypot(halfDiag, maxZ * 0.5);
+      if (!sphereInFrustum(pose.frustum, cx, cy, maxZ * 0.5, radius)) return;
+      const dx = cx - cam[0], dy = cy - cam[1];
+      const dist = Math.max(0.01, Math.hypot(dx, dy));
+      const sizeKm = du * W;
+      const projected = (sizeKm * focal) / dist;
+      if (projected > SPLIT_PX && depth < MAX_DEPTH && count + 64 < MAX_PATCHES) {
+        const nd = du * 0.5, ndp = depth + 1;
+        visit(u0, v0, nd, ndp);
+        visit(u0 + nd, v0, nd, ndp);
+        visit(u0, v0 + nd, nd, ndp);
+        visit(u0 + nd, v0 + nd, nd, ndp);
+        return;
+      }
+      if (count >= MAX_PATCHES) return;
+      const lod = Math.max(0, Math.min(3.5, Math.log2(Math.max((du * W) / (GRID * 6), (du * H) / (GRID * 6), 1))));
+      const drop = 35 + 0.0012 * du * W * 1000;
+      const o = count * 6;
+      data[o] = u0; data[o + 1] = v0; data[o + 2] = du; data[o + 3] = du; data[o + 4] = lod; data[o + 5] = drop;
+      count++;
+    };
+    visit(0, 0, 1, 0);
+    this.instanceCount = count;
+    this.patchCount = count;
+    this.renderTriangles = count * GRID * GRID * 2 + count * GRID * 4 * 2;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * 6);
+  }
+
+  draw(pose: CameraPose, state: AppState, sun: Vec3, fogColor: Vec3, fogDensity: number, time = 0): void {
+    if (this.instanceCount === 0) return;
+    const gl = this.gl;
+    gl.useProgram(this.program);
+    gl.bindVertexArray(this.vao);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.CULL_FACE);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.normalTex);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.imageryTex ?? this.normalTex);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.basinTex ?? this.normalTex);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.waterMaskTex ?? this.normalTex);
+    const u = this.uniforms;
+    gl.uniform1i(u.uHeight, 0);
+    gl.uniform1i(u.uNormal, 1);
+    gl.uniform1i(u.uImagery, 2);
+    gl.uniform1i(u.uBasin, 3);
+    gl.uniform1i(u.uWaterMask, 4);
+    gl.uniform1f(u.uBasinAlpha, state.basins && this.basinTex ? state.basinOpacity : 0);
+    gl.uniform1f(u.uWaterEnabled, state.water && this.waterMaskTex ? 1 : 0);
+    gl.uniform1f(u.uTime, time);
+    gl.uniformMatrix4fv(u.uViewProj, false, pose.viewProj);
+    gl.uniform2f(u.uDomainKm, this.widthKm, this.heightKm);
+    gl.uniform1f(u.uExag, state.exaggeration);
+    gl.uniform3f(u.uCameraPos, pose.position[0], pose.position[1], pose.position[2]);
+    gl.uniform3f(u.uSunDir, sun[0], sun[1], sun[2]);
+    gl.uniform3f(u.uFogColor, fogColor[0], fogColor[1], fogColor[2]);
+    gl.uniform1f(u.uFogDensity, fogDensity);
+    gl.uniform1f(u.uUseImagery, state.imagery && this.imageryTex ? 1 : 0);
+    gl.uniform1f(u.uUseHypso, state.hypsometric ? 1 : 0);
+    gl.uniform1f(u.uContours, state.contours ? 1 : 0);
+    gl.uniform1f(u.uContourStrength, 0.92);
+    gl.drawElementsInstanced(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0, this.instanceCount);
+    gl.bindVertexArray(null);
+  }
+
+  dispose(): void {
+    const gl = this.gl;
+    gl?.deleteProgram(this.program);
+    gl?.deleteTexture(this.heightTex);
+    gl?.deleteTexture(this.normalTex);
+    if (this.imageryTex) gl?.deleteTexture(this.imageryTex);
+    if (this.basinTex) gl?.deleteTexture(this.basinTex);
+    if (this.waterMaskTex) gl?.deleteTexture(this.waterMaskTex);
+    gl?.deleteVertexArray(this.vao);
+    gl?.deleteBuffer(this.instanceBuffer);
+  }
+}

@@ -1,0 +1,6 @@
+# Le pipeline de données utilise le Python du système pour numpy, Pillow et requests,
+# plus pyshp pour lire les shapefiles HydroBASINS.
+pyshp>=2.3
+numpy>=2.0
+Pillow>=10
+requests>=2.31

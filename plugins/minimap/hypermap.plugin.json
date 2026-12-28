@@ -1,0 +1,8 @@
+{
+  "id": "minimap",
+  "name": "Mini-carte de situation",
+  "version": "1.0.0",
+  "description": "Mini-carte hypsométrique du Sud-Québec avec repère de la caméra et cône de visée, dessinée par un plugin externe.",
+  "entry": "index.js",
+  "author": "HyperMap"
+}
