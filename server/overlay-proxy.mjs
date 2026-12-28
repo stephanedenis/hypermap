@@ -1,0 +1,168 @@
+// Proxy local pour les couches optionnelles Données Québec (Cadastre, GRHQ, lits d'écoulement LiDAR).
+// Le navigateur demande /api/overlay/<id>?bbox=ouest,sud,est,nord ; le serveur construit la requête WMS/ArcGIS,
+// met la réponse en cache disque dans data/cache/overlays et renvoie l'image PNG.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const UA = 'Mozilla/5.0 (X11; Linux x86_64) hypermap/0.1 (relief map; local app)';
+const GRHQ_LAYERS = '1,2,3,4,5,6,7,9,10,11,12,13,14,17,18,19,20,21,22,23';
+
+export const OVERLAY_SOURCES = {
+  cadastre: {
+    id: 'cadastre', name: 'Cadastre du Québec (lots)', kind: 'arcgis-export',
+    endpoint: 'https://geo.environnement.gouv.qc.ca/donnees/rest/services/Reference/Cadastre_allege/MapServer/export',
+    layers: 'show:0', maxDim: 2048, maxDistanceKm: 7.5, defaultOpacity: 0.9, order: 1,
+    attribution: '© Gouvernement du Québec — Cadastre du Québec (lots rénovés)',
+    note: 'Limites des lots rénovés. Nécessite le zoom maximal (≤ 7,5 km).',
+  },
+  grhq: {
+    id: 'grhq', name: 'GRHQ — hydrographie détaillée', kind: 'wms',
+    endpoint: 'https://servicescarto.mrnf.gouv.qc.ca/pes/services/Territoire/GRHQ_WMS/MapServer/WMSServer',
+    layers: GRHQ_LAYERS, version: '1.1.1', maxDim: 2048, maxDistanceKm: 450, defaultOpacity: 0.82, order: 2,
+    attribution: '© Gouvernement du Québec — Géobase du réseau hydrographique du Québec (GRHQ)',
+    note: 'Surfaces, cours d’eau permanents/intermittents, rives et sens d’écoulement (WMS détaillé).',
+  },
+  lidar: {
+    id: 'lidar', name: 'Lits d’écoulement potentiels LiDAR', kind: 'wms',
+    endpoint: 'https://geoegl.msp.gouv.qc.ca/ws/mffpecofor.fcgi',
+    layers: 'hydrolidar_lits', version: '1.1.1', maxDim: 2048, maxDistanceKm: 32, defaultOpacity: 0.9, order: 3,
+    attribution: '© Gouvernement du Québec — MRNF, lits d’écoulement potentiels issus du LiDAR',
+    note: 'Réseau fin des lits d’écoulement potentiels dérivés du LiDAR ; couverture partielle (secteurs acquis) ; zoom rapproché (≤ 32 km).',
+  },
+};
+
+export function overlaySourcesPublic() {
+  return Object.values(OVERLAY_SOURCES)
+    .sort((a, b) => a.order - b.order)
+    .map((s) => ({ id: s.id, name: s.name, attribution: s.attribution, note: s.note, defaultOpacity: s.defaultOpacity, maxDistanceKm: s.maxDistanceKm, order: s.order }));
+}
+
+/** Valide et normalise une bbox « ouest,sud,est,nord » en degrés. */
+export function parseBBox(raw) {
+  if (typeof raw !== 'string') return null;
+  const parts = raw.split(',').map(Number);
+  if (parts.length !== 4 || parts.some((v) => !Number.isFinite(v))) return null;
+  const [west, south, east, north] = parts;
+  if (west < -180 || east > 180 || south < -90 || north > 90) return null;
+  if (!(west < east && south < north)) return null;
+  const spanX = east - west, spanY = north - south;
+  if (spanX > 40 || spanY > 25 || spanX < 1e-5 || spanY < 1e-5) return null;
+  return { west, south, east, north };
+}
+
+/** Dimensions d'image proportionnelles à l'emprise en km, plus grand côté = maxDim. */
+export function imageSizeFor(bbox, maxDim = 2048) {
+  const kLon = 111.32 * Math.cos((((bbox.south + bbox.north) / 2) * Math.PI) / 180);
+  const wKm = (bbox.east - bbox.west) * kLon, hKm = (bbox.north - bbox.south) * 110.57;
+  let w, h;
+  if (wKm >= hKm) { w = maxDim; h = Math.round((maxDim * hKm) / wKm); }
+  else { h = maxDim; w = Math.round((maxDim * wKm) / hKm); }
+  return { width: Math.max(96, Math.min(maxDim, w)), height: Math.max(96, Math.min(maxDim, h)) };
+}
+
+/** Construit l'URL amont (WMS 1.1.1 EPSG:4326 ou ArcGIS REST export). Exportée pour les tests. */
+export function buildUpstreamUrl(source, bbox, width, height) {
+  const bboxText = `${bbox.west.toFixed(6)},${bbox.south.toFixed(6)},${bbox.east.toFixed(6)},${bbox.north.toFixed(6)}`;
+  if (source.kind === 'arcgis-export') {
+    const params = new URLSearchParams({
+      bbox: bboxText, bboxSR: '4326', imageSR: '4326', size: `${width},${height}`,
+      format: 'png32', transparent: 'true', layers: source.layers, f: 'image', dpi: '96',
+    });
+    return `${source.endpoint}?${params.toString()}`;
+  }
+  if (source.kind === 'wms') {
+    const params = new URLSearchParams({
+      service: 'WMS', version: source.version || '1.1.1', request: 'GetMap', layers: source.layers, styles: '',
+      srs: 'EPSG:4326', bbox: bboxText, width: String(width), height: String(height), format: 'image/png', transparent: 'true',
+    });
+    return `${source.endpoint}?${params.toString()}`;
+  }
+  throw new Error(`Type de source d'overlay inconnu : ${source.kind}`);
+}
+
+function sniffImageType(buffer) {
+  if (buffer.length > 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return { ext: 'png', mime: 'image/png' };
+  if (buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8) return { ext: 'jpg', mime: 'image/jpeg' };
+  return null;
+}
+
+async function fetchUpstream(url) {
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'image/png,image/jpeg,*/*' }, signal: AbortSignal.timeout(90000) });
+      const type = res.headers.get('content-type') || '';
+      const buffer = Buffer.from(await res.arrayBuffer());
+      if (!res.ok) throw new Error(`amont HTTP ${res.status}`);
+      if (!/^image\//i.test(type)) throw new Error(`réponse non image (${type || 'inconnu'}) : ${buffer.subarray(0, 120).toString('utf8').replace(/\s+/g, ' ')}`);
+      if (!sniffImageType(buffer)) throw new Error('image amont illisible');
+      return buffer;
+    } catch (err) {
+      lastError = err;
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  throw lastError;
+}
+
+const inFlight = new Map();
+
+async function getOverlayImage(root, source, bbox) {
+  const { width, height } = imageSizeFor(bbox, source.maxDim ?? 2048);
+  const url = buildUpstreamUrl(source, bbox, width, height);
+  const key = crypto.createHash('sha1').update(url).digest('hex');
+  const dir = path.join(root, 'data/cache/overlays', source.id);
+  for (const [ext, mime] of [['png', 'image/png'], ['jpg', 'image/jpeg']]) {
+    const cached = path.join(dir, `${key}.${ext}`);
+    if (fs.existsSync(cached)) return { buffer: fs.readFileSync(cached), mime, width, height, cached: true };
+  }
+  if (inFlight.has(key)) return inFlight.get(key).then((r) => ({ ...r, cached: false }));
+  const task = (async () => {
+    const buffer = await fetchUpstream(url);
+    const info = sniffImageType(buffer);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${key}.${info.ext}`);
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, buffer);
+    fs.renameSync(tmp, file);
+    return { buffer, mime: info.mime, width, height, cached: false };
+  })().finally(() => inFlight.delete(key));
+  inFlight.set(key, task);
+  return task;
+}
+
+/**
+ * Gère /api/overlays/sources et /api/overlay/<id>. Retourne true si la requête a été traitée.
+ * Utilisé par server/index.mjs (production) et le middleware Vite (développement).
+ */
+export async function handleOverlayApi(req, res, urlObj, root) {
+  const pathname = urlObj.pathname;
+  const json = (status, body) => {
+    if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  if (pathname === '/api/overlays/sources') {
+    json(200, { sources: overlaySourcesPublic() });
+    return true;
+  }
+  if (!pathname.startsWith('/api/overlay/')) return false;
+  if (req.method !== 'GET' && req.method !== 'HEAD') { json(405, { error: 'méthode non autorisée' }); return true; }
+  const id = decodeURIComponent(pathname.slice('/api/overlay/'.length)).replace(/\/+$/, '');
+  const source = OVERLAY_SOURCES[id];
+  if (!source) { json(404, { error: `couche inconnue : ${id}` }); return true; }
+  const bbox = parseBBox(urlObj.searchParams.get('bbox'));
+  if (!bbox) { json(400, { error: 'bbox invalide (attendu : ouest,sud,est,nord en degrés)' }); return true; }
+  try {
+    const result = await getOverlayImage(root, source, bbox);
+    res.writeHead(200, {
+      'Content-Type': result.mime, 'Content-Length': result.buffer.length, 'Cache-Control': 'private, max-age=300',
+      'X-HyperMap-Overlay': id, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss', 'Access-Control-Allow-Origin': '*',
+    });
+    res.end(req.method === 'HEAD' ? undefined : result.buffer);
+  } catch (err) {
+    console.warn(`[overlay:${id}] ${err.message}`);
+    json(502, { error: `source ${id} indisponible : ${err.message}` });
+  }
+  return true;
+}

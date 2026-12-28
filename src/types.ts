@@ -3,6 +3,11 @@ export interface CameraPreset { id: string; name: string; lon: number; lat: numb
 export interface CameraConfig {
   fov: number; minDistanceKm: number; maxDistanceKm: number; minPitch: number; maxPitch: number; presets: CameraPreset[];
 }
+export interface ImagerySource {
+  id: string; name: string; url: string; attribution: string; note?: string; license?: string;
+  bytes: number; width: number; height: number; zoom: number; fallback?: string;
+}
+export interface OverlaySourceMeta { id: string; name: string; attribution: string; note: string; defaultOpacity: number; maxDistanceKm: number; order: number }
 export interface VectorZoomSummary {
   zoom: number; url: string; bytes: number; stats: Record<string, number>; triangleCount: number; lineVertices: number; placeCount: number; peakCount: number;
 }
@@ -11,7 +16,7 @@ export interface Manifest {
   region: { id: string; name: string; bbox: BBox; anchor: { lon: number; lat: number } };
   projection: { kLon: number; kLat: number; widthKm: number; heightKm: number };
   dem: { width: number; height: number; heightUrl: string; normalUrl: string; heightBytes: number; normalBytes: number; minMeters: number; maxMeters: number; meanMeters: number; stdMeters: number; source: string; sourceZoom: number };
-  imagery: { url: string; width: number; height: number; attribution: string; bytes: number } | null;
+  imagery: { width: number; height: number; defaultSource: string; sources: ImagerySource[] } | null;
   water: { maskUrl: string; width: number; height: number; zoom: number; bytes: number; polygonCount: number } | null;
   streets: { url: string; bytes: number; count: number; sourceZoom: number; labelZoom: number; classes: string[] } | null;
   vectors: { url: string; attribution: string; zooms: VectorZoomSummary[] };
@@ -24,6 +29,7 @@ export interface AppState {
   exaggeration: number;
   hypsometric: boolean;
   imagery: boolean;
+  imagerySource: string;
   contours: boolean;
   water: boolean;
   rivers: boolean;
@@ -39,6 +45,12 @@ export interface AppState {
   sunElevation: number;
   autoRotate: boolean;
   minimap: boolean;
+  cadastre: boolean;
+  cadastreOpacity: number;
+  grhq: boolean;
+  grhqOpacity: number;
+  lidar: boolean;
+  lidarOpacity: number;
   [key: string]: unknown;
 }
 
@@ -46,6 +58,7 @@ export const DEFAULT_STATE: AppState = {
   exaggeration: 6,
   hypsometric: true,
   imagery: true,
+  imagerySource: 'esri',
   contours: true,
   water: true,
   rivers: true,
@@ -61,6 +74,12 @@ export const DEFAULT_STATE: AppState = {
   sunElevation: 38,
   autoRotate: false,
   minimap: true,
+  cadastre: false,
+  cadastreOpacity: 0.9,
+  grhq: false,
+  grhqOpacity: 0.82,
+  lidar: false,
+  lidarOpacity: 0.9,
 };
 
 export interface ProbeInfo {

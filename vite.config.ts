@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
+import { handleOverlayApi } from './server/overlay-proxy.mjs';
 
 const ROOT = import.meta.dirname;
 
@@ -49,9 +50,25 @@ function pluginIndexApi(pluginsDir: string): Plugin {
   };
 }
 
+function overlayProxyApi(): Plugin {
+  const handler = (req: any, res: any, next: any) => {
+    const url = req.url || '/';
+    if (!url.startsWith('/api/overlay')) return next();
+    handleOverlayApi(req, res, new URL(url, 'http://localhost'), ROOT).catch((err: Error) => {
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: err.message }));
+    });
+  };
+  return {
+    name: 'hypermap-overlay-proxy',
+    configureServer(server) { server.middlewares.use(handler); },
+    configurePreviewServer(server) { server.middlewares.use(handler); },
+  };
+}
+
 export default defineConfig({
   root: ROOT,
-  plugins: [pluginIndexApi(path.join(ROOT, 'plugins')), staticDir('/data', path.join(ROOT, 'data')), staticDir('/plugins', path.join(ROOT, 'plugins'))],
+  plugins: [overlayProxyApi(), pluginIndexApi(path.join(ROOT, 'plugins')), staticDir('/data', path.join(ROOT, 'data')), staticDir('/plugins', path.join(ROOT, 'plugins'))],
   server: { host: '127.0.0.1', port: 5173, strictPort: false, fs: { allow: [ROOT] } },
   build: { target: 'esnext', outDir: 'dist', emptyOutDir: true, sourcemap: true },
   test: { include: ['tests/**/*.test.ts'], environment: 'node' },

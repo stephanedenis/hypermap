@@ -139,7 +139,7 @@ export class VectorLayer {
   }
 
   private widthScale(pose: CameraPose): number {
-    return Math.min(16, Math.max(1, pose.distance / 78));
+    return Math.min(16, Math.max(0.3, pose.distance / 78));
   }
 
   private liftKm(pose: CameraPose): number {

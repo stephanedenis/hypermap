@@ -18,6 +18,10 @@ const shots = [
   { file: 'montreal.jpg', view: 'montreal', exag: 10, state: {} },
   { file: 'montreal-rues.jpg', query: 'lon=-73.62&lat=45.51&dist=52&yaw=8&pitch=42&exag=3&immediate=1', state: {} },
   { file: 'sud-quebec-45x.jpg', view: 'sud-quebec', exag: 45, state: { basins: false, contours: true } },
+  { file: 'imagerie-sentinel2.jpg', query: 'view=quebec-charlevoix&exag=12', state: { imagerySource: 's2cloudless-2025', hypsometric: false, basins: false } },
+  { file: 'cadastre.jpg', query: 'lon=-73.575&lat=45.507&dist=4.4&yaw=0&pitch=62&exag=3&immediate=1', state: { cadastre: true, basins: false, roads: false, contours: false } },
+  { file: 'lidar.jpg', query: 'lon=-71.65&lat=48.42&dist=20&yaw=15&pitch=48&exag=8&immediate=1', state: { lidar: true } },
+  { file: 'grhq.jpg', query: 'view=gaspesie&exag=20', state: { grhq: true, grhqOpacity: 0.62 } },
 ];
 fs.mkdirSync(OUT, { recursive: true });
 const server = spawn(process.execPath, ['server/index.mjs', '--port', String(PORT)], { cwd: ROOT, stdio: 'ignore' });
@@ -31,6 +35,14 @@ try {
     await page.goto(`${BASE}/?${query}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
     if (Object.keys(shot.state).length) await page.evaluate((st) => { for (const [k, v] of Object.entries(st)) window.hypermap.store.set(k, v); }, shot.state);
+    // Attend le chargement de la source d'imagerie ou de la couche optionnelle demandée.
+    if (shot.state.imagerySource) {
+      await page.waitForFunction((id) => window.hypermap.renderer.terrain.currentImageryId === id, shot.state.imagerySource, { timeout: 30000 }).catch(() => {});
+    }
+    const overlayKey = ['cadastre', 'lidar', 'grhq'].find((k) => shot.state[k]);
+    if (overlayKey) {
+      await page.waitForFunction((id) => window.hypermap.renderer.overlayStatus()[id]?.active === true, overlayKey, { timeout: 90000 }).catch(() => console.warn(`  (couche ${overlayKey} non active pour ${shot.file})`));
+    }
     await page.waitForTimeout(2500);
     // Attend deux relevés consécutifs à 60 FPS (le temps que le pack vectoriel z11 et les shaders se stabilisent).
     let stable = 0;

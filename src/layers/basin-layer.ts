@@ -111,7 +111,7 @@ export class BasinLayer {
     if (!this.loaded || !this.outlineVao || !state.basins || state.basinOpacity <= 0.001) return;
     const gl = this.gl, u = this.outlineU;
     const lift = this.liftKm(pose);
-    const widthScale = Math.min(16, Math.max(1, pose.distance / 78));
+    const widthScale = Math.min(16, Math.max(0.3, pose.distance / 78));
     gl.useProgram(this.outlineProgram);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

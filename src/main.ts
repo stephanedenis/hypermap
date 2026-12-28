@@ -26,7 +26,7 @@ async function boot(): Promise<void> {
     return;
   }
 
-  const store = new Store<AppState>({ ...DEFAULT_STATE });
+  const store = new Store<AppState>({ ...DEFAULT_STATE, imagerySource: manifest.imagery?.defaultSource ?? DEFAULT_STATE.imagerySource });
   const callbacks: RendererCallbacks = {};
   const renderer = new HypermapRenderer(glCanvas, overlayCanvas, manifest, store, callbacks);
   let host!: PluginHost;
@@ -42,7 +42,7 @@ async function boot(): Promise<void> {
   callbacks.onNotice = (message, tone) => ui.toast(message, tone ?? 'info');
   callbacks.onVectorZoom = (zoom: number, loading: boolean) => { if (loading) console.info(`[HyperMap] chargement du pack vectoriel z${zoom}…`); };
 
-  for (const plugin of builtinPlugins()) host.register(plugin, 'builtin');
+  for (const plugin of builtinPlugins(manifest)) host.register(plugin, 'builtin');
 
   try {
     await renderer.init();

@@ -3,8 +3,8 @@
 **HyperMap** est une application locale de cartographie 3D en relief : elle affiche le sud du Québec et les provinces
 et États voisins (Ontario, Nouveau-Brunswick, Nouvelle-Écosse, Maine, New Hampshire, Vermont, New York…) dans un cadre
 rectangulaire navigable, avec un relief exagérable de **1× à 80×**, les plans d'eau, les rivières, les routes, les
-frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, l'imagerie satellite et les
-**bassins versants**.
+frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, **cinq sources d'imagerie satellite**,
+les **bassins versants** et des couches optionnelles **Données Québec** (Cadastre, GRHQ, lits d'écoulement LiDAR).
 
 Le moteur est écrit à la main en **WebGL2 + TypeScript**, sans framework de rendu ni dépendance runtime. Les données
 sont construites une fois depuis des sources ouvertes puis servies **localement** : aucune requête réseau n'est
@@ -20,6 +20,12 @@ nécessaire pour utiliser l'application.
   sonde d'altitude au survol (coordonnées, altitude, bassin versant).
 - **Eau** : lacs, fleuve Saint-Laurent, rivières et océan sont peints par un masque 8192×4096 (86 378 polygones z11)
   appliqué dans le shader du terrain : surfaces parfaitement planes, pas d'artefacts de tuiles.
+- **Imagerie satellite multi-sources** : cinq mosaïques locales 8192×4096 commutables à chaud — Esri World Imagery,
+  Sentinel-2 cloudless 2025 et 2020 (EOX), NASA GIBS MODIS Terra (2024-09-15) et USGS NAIP + repli Esri. Le sélecteur
+  « Source d’imagerie » se trouve dans le groupe *Altimétrie* ; le changement est immédiat et sans réseau.
+- **Couches optionnelles Données Québec** : Cadastre du Québec (lots rénovés, zoom maximal), GRHQ (hydrographie
+  détaillée) et lits d’écoulement potentiels issus du LiDAR (MRNF), chargés à la demande par un proxy local avec cache
+  disque, opacité réglable, drapés sur le relief dans le shader du terrain. Désactivées par défaut.
 - **Bassins versants** : 160 bassins HydroBASINS niveau 6, teintés sur le terrain et contourés, avec les noms des
   principaux bassins (Fleuve Saint-Laurent, Outaouais, Saguenay, Lac-Saint-Jean, Saint-Maurice, Richelieu,
   Saint-François, Hudson, Connecticut, Penobscot, Kennebec, Miramichi, Ristigouche, Saint-Jean…).
@@ -36,13 +42,13 @@ nécessaire pour utiliser l'application.
   données accepte n'importe quelle boîte géographique, et les plugins peuvent ajouter des couches, contrôles, overlays,
   commandes, sources et points de vue.
 - **Plugins** : architecture inspirée de l'approche « couches + sources + providers » de `gods-eye-view`, adaptée à un
-  moteur local. Cinq plugins intégrés et trois plugins externes chargés à chaud depuis `plugins/` sans recompilation.
-- **Performance** : 60 images/s en 1080p, 1440p et 4K sur la Quadro RTX 5000 de la station (voir
-  [Performances](#performances)), rendu 2D natif superposé, aucune bibliothèque tierce dans le bundle.
+  moteur local. Six plugins intégrés et trois plugins externes chargés à chaud depuis `plugins/` sans recompilation.
+- **Performance** : 60 images/s en 1080p et 1440p sur la Quadro RTX 5000 de la station, 4K avec résolution interne
+  adaptative (voir [Performances](#performances)), rendu 2D natif superposé, aucune bibliothèque tierce dans le bundle.
 
 ## Démarrage rapide
 
-Les données locales (`data/`, ≈ 500 Mo) sont déjà présentes dans ce dossier de travail. Pour lancer l'application :
+Les données locales (`data/`, ≈ 530 Mo) sont déjà présentes dans ce dossier de travail. Pour lancer l'application :
 
 ```bash
 npm run build
@@ -74,8 +80,10 @@ dépendances npm si besoin, puis exécute `npm run data:build`. Prérequis : Nod
 `Pillow` et `requests`, accès réseau pour le premier téléchargement (tuiles MNT, imagerie, vecteurs, HydroBASINS).
 Compter quelques minutes au premier passage ; les tuiles sont ensuite mises en cache dans `data/cache/`.
 
-Étapes séparées : `npm run data:dem`, `data:imagery`, `data:vectors`, `data:streets` (noms de rues z12),
-`data:watermask`, `data:basins`, `data:manifest`, `data:verify`.
+Étapes séparées : `npm run data:dem`, `data:imagery` (les 5 sources ; arguments possibles : `esri s2cloudless-2025`),
+`data:vectors`, `data:streets` (noms de rues z12), `data:watermask`, `data:basins`, `data:manifest`, `data:verify`.
+Le premier build télécharge aussi les tuiles EOX (2 × 1 749), GIBS (~460) et USGS (1 749), soit quelques minutes
+supplémentaires, puis les mises en cache.
 
 ## Utilisation
 
@@ -100,10 +108,12 @@ Compter quelques minutes au premier passage ; les tuiles sont ensuite mises en c
 | `H` ou `?` / `Échap` | Ouvrir / fermer l'aide |
 | `F` | Plein écran |
 
-La barre latérale regroupe l'exagération du relief et les contrôles **générés par les plugins** : altimétrie, imagerie,
-courbes de niveau, eau et rivières, bassins versants (activation, opacité, libellés), routes et frontières, villes et
-sommets, **noms de rues** (désactivables), plus les réglages du soleil, la graticule et la mini-carte. Le bas de l'écran affiche les performances
-(FPS, millions de triangles, résolution du tampon, zoom vectoriel actif) et la sonde sous le curseur.
+La barre latérale regroupe l'exagération du relief et les contrôles **générés par les plugins** : altimétrie
+(hypsométrie, imagerie et **source d’imagerie**), courbes de niveau, eau et rivières, bassins versants (activation,
+opacité, libellés), routes et frontières, villes, sommets et **noms de rues** (désactivables), **Données Québec**
+(Cadastre, GRHQ, LiDAR et leurs opacités), plus les réglages du soleil, la graticule et la mini-carte. Le bas de
+l'écran affiche les performances (FPS, millions de triangles, résolution du tampon, zoom vectoriel actif) et la sonde
+sous le curseur.
 
 ![Gaspésie à 28×](docs/screenshots/gaspesie-28x.jpg)
 
@@ -115,6 +125,47 @@ sommets, **noms de rues** (désactivables), plus les réglages du soleil, la gra
 bassins ensuite, puis noms de routes. Les grands axes (z10/z11) apparaissent en premier ; en vue rapprochée (z11), les
 rues secondaires puis tertiaires issues des tuiles z12 s'ajoutent, en privilégiant les rues locales. L'option
 **Noms de rues** du groupe *Repères* masque ou réaffiche ces libellés sans toucher aux noms de villes.
+
+### Imagerie satellite : cinq sources
+
+Le sélecteur **Source d’imagerie** (groupe *Altimétrie*) commute entre cinq mosaïques locales construites par
+`npm run data:imagery` ; la bascule est instantanée une fois la texture chargée (cache GPU par source). Pour voir
+l’imagerie seule, désactiver *Teinte altimétrique* et *Bassins versants*.
+
+| Source | Mosaïque | Résolution / particularité | Attribution et conditions |
+|---|---|---|---|
+| **Esri World Imagery** (défaut) | z10, 1 749 tuiles | Très haute résolution, imagerie commerciale | Esri, Maxar, Earthstar Geographics, and the GIS User Community — conditions Esri |
+| **Sentinel-2 cloudless 2025** (EOX) | z10, 1 749 tuiles | 10 m, sans nuages, millésime 2025 ; tuiles sans données complétées par Esri | Sentinel-2 cloudless 2025 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025) — CC BY-NC-SA 4.0 (usage non commercial ; licence commerciale auprès d’EOX) |
+| **Sentinel-2 cloudless 2020** (EOX) | z10, 1 749 tuiles | 10 m, sans nuages, millésime 2020 ; évolution pluriannuelle | Sentinel-2 cloudless 2020 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020) — CC BY-NC-SA 4.0 |
+| **NASA GIBS — MODIS Terra (2024-09-15)** | z9, ~460 tuiles | ~250–500 m, image quotidienne d’une journée claire (nuages résiduels, aspect naturel) | NASA EOSDIS GIBS — MODIS Terra Corrected Reflectance True Color, 2024-09-15 |
+| **USGS NAIP (États-Unis) + repli Esri** | z10, 1 749 tuiles | Orthophotos NAIP côté américain ; Esri au Québec/Canada (1 436 tuiles de repli) | USGS The National Map / NAIP ; Esri World Imagery ailleurs |
+
+Les cinq fichiers `data/raster/imagery-<id>.jpg` (36 Mo au total) et `imagery.json` décrivent les sources ; le manifeste
+et le pied de page reprennent les attributions.
+
+![Sentinel-2 cloudless 2025 sans teinte hypsométrique](docs/screenshots/imagerie-sentinel2.jpg)
+
+### Couches optionnelles Données Québec
+
+Le plugin intégré **Données Québec (optionnel)** ajoute trois couches désactivées par défaut, avec activation et opacité
+réglables. Contrairement au reste de l’application, elles sont chargées **à la demande depuis les services en ligne du
+gouvernement du Québec** : le navigateur appelle le proxy local (`/api/overlay/<id>?bbox=...`), qui construit la requête
+WMS/ArcGIS, met l’image en cache dans `data/cache/overlays/` et la renvoie. Une connexion Internet est donc requise au
+premier affichage de chaque zone ; les affichages suivants sont servis par le cache local.
+
+| Couche | Service source | Échelle d’affichage | Remarques |
+|---|---|---|---|
+| **Cadastre du Québec (lots)** | ArcGIS REST `Cadastre_allege/MapServer/export` (lots rénovés) | **Zoom maximal : distance caméra ≤ 7,5 km** (le service exige une échelle ≤ 1:30 000) | Emprise carrée de ±3,6 km autour de la cible, image 2048 px ; limites de lots noires sur fond transparent |
+| **GRHQ — hydrographie détaillée** | WMS détaillé `GRHQ_WMS` (20 couches : surfaces, cours d’eau permanents/intermittents, rives, sens d’écoulement, jonctions) | Distance caméra ≤ 450 km | Emprise visible + 18 %, image jusqu’à 2048 px ; style WMS officiel (surfaces bleu clair, rives vertes, toponymes) |
+| **Lits d’écoulement potentiels LiDAR** | WMS `geoegl.msp.gouv.qc.ca` — couche `hydrolidar_lits` (MRNF) | **Zoom rapproché : distance caméra ≤ 32 km** (le WMS ne rend rien au-delà de ~60 km d’emprise) | Emprise carrée de ±21 km autour de la cible ; couverture partielle (secteurs acquis par LiDAR aérien ; réseau fin bleu) |
+
+L’image est drapée sur le terrain par le shader (rectangles UV, échantillonnage RGBA, mipmaps) : elle suit le relief,
+l’exagération, l’eau et l’imagerie, sans géométrie supplémentaire. Les couches restent optionnelles et n’ont aucun coût
+tant qu’elles sont désactivées.
+
+| Cadastre du Québec (zoom maximal) | Lits d’écoulement LiDAR (Lac-Saint-Jean) | GRHQ (Gaspésie) |
+|---|---|---|
+| ![Cadastre](docs/screenshots/cadastre.jpg) | ![LiDAR](docs/screenshots/lidar.jpg) | ![GRHQ](docs/screenshots/grhq.jpg) |
 
 ### Paramètres d'URL
 
@@ -136,16 +187,17 @@ rues secondaires puis tertiaires issues des tuiles z12 s'ajoutent, en privilégi
 │         ▼                         ▼                                                │
 │  HypermapRenderer (src/engine)                                                     │
 │   ├─ Camera orbitale (lissage, clamp, matrices, raycast écran)                     │
-│   ├─ TerrainLayer   MNT R16F + normales RG8 + imagerie + bassins + masque d'eau    │
-│   │                 quadtree LOD 48×48 par patch, shaders GLSL ES 3.00             │
+│   ├─ TerrainLayer   MNT R16F + normales RG8 + imageries multi-sources + bassins     │
+│   │                 + masque d'eau + 3 overlays WMS/ArcGIS ; quadtree LOD 48×48    │
+│   ├─ DynamicOverlayLayer  images Cadastre/GRHQ/LiDAR via /api/overlay, cache local │
 │   ├─ VectorLayer    rivières / routes / frontières en rubans GPU par zoom          │
 │   ├─ BasinLayer     contours des bassins densifiés                                 │
 │   └─ OverlayManager canvas 2D : BuiltinOverlay + overlays des plugins               │
 │  Sources (src/sources) : manifeste, HMPK, Heightfield CPU (sonde + raycast), bassins│
 └────────────────────────────────────────────────────────────────────────────────────┘
-        │ /data/*.json, *.f16, *.bin, *.hmpk, *.png, *.jpg          │ /api/plugins
-        ▼                                                           ▼
-   data/ (généré par scripts/)                              plugins/*/ (modules ES)
+        │ /data/*.json, *.f16, *.bin, *.hmpk, *.png, *.jpg   │ /api/plugins, /api/overlay/*
+        ▼                                                    ▼
+   data/ (généré par scripts/)                     plugins/*/ + proxy WMS/ArcGIS (cache disque)
         ▲
         │ scripts/build-data.mjs orchestre Python + Node
    sources ouvertes : Terrarium, Esri World Imagery, OpenFreeMap/OpenMapTiles/OSM, HydroBASINS
@@ -225,7 +277,8 @@ Plugins externes fournis :
 | `plugins/graticule` | Parallèles et méridiens projetés sur le relief, pas réglable (0,5° à 5°), libellés de coordonnées |
 | `plugins/minimap` | Mini-carte hypsométrique du sud du Québec avec position de la caméra et cône de visée |
 
-Plugins intégrés (même API, enregistrés par `main.ts`) : `altimetry`, `hydrography`, `roads`, `places`, `navigation`.
+Plugins intégrés (même API, enregistrés par `main.ts`) : `altimetry`, `hydrography`, `roads`, `places`, `navigation`,
+`quebec-data` (Données Québec : Cadastre, GRHQ, LiDAR).
 
 ## Données et pipeline
 
@@ -236,12 +289,16 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Donnée | Source | Traitement | Sortie |
 |---|---|---|---|
 | Relief | Terrain Tiles (Terrarium) z11, AWS Open Data / Mapzen — 6 784 tuiles | Mosaïque, rééchantillonnage bilinéaire, normales RG8, float16 | `data/dem/height.f16` (67 Mo), `normal.bin` (67 Mo), `meta.json` |
-| Imagerie | Esri World Imagery z10 — 1 752 tuiles | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud | `data/raster/imagery.jpg` (8 Mo, 8192×4096) |
+| Imagerie (5 sources) | Esri World Imagery z10, EOX Sentinel-2 cloudless 2025 et 2020 z10, NASA GIBS MODIS Terra 2024-09-15 z9, USGS NAIP z10 | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud, repli Esri pour les tuiles sans données | `data/raster/imagery-<id>.jpg` (5 fichiers, 36 Mo), `imagery.json` (8192×4096) |
 | Vecteurs | OpenFreeMap / OpenMapTiles / OpenStreetMap, z6 à z11 | Découpage MVT, simplification Douglas-Peucker (0,1 km à z11 pour l'eau), filtrage des petits plans d'eau, rubans, lieux, sommets, noms de routes (z10/z11) | `data/vectors/z6..z11.hmpk` (2,9 Mo à 190 Mo) |
 | Noms de rues | OpenFreeMap / OpenStreetMap, tuiles z12 des zones habitées | 15 860 tuiles z12 (parents z11 avec localité), extraction des classes carrossables hors jonctions/tunnels, dédoublonnage | `data/labels/streets.json` (23 367 libellés, 1,6 Mo) |
 | Eau | Polygones `water` OpenMapTiles z11 | Rasterisation 8192×4096, trous (îles) préservés | `data/raster/water-mask.png` |
 | Bassins versants | HydroBASINS v1c niveau 6 (WWF / HydroSHEDS), 160 bassins dans l'emprise | Découpage, noms, palette, texture de couleurs 4096×2048, contours densifiés | `data/basins/basin-colors.png`, `basins.hmpk`, `basins.json` |
-| Manifeste | Orchestrateur | Tailles, zooms, préréglages, attributions | `data/manifest.json` |
+| Manifeste | Orchestrateur | Tailles, zooms, préréglages, sources d’imagerie, attributions | `data/manifest.json` |
+
+Les **couches optionnelles Données Québec** ne sont pas préconstruites : elles sont interrogées à la demande via
+`server/overlay-proxy.mjs` (Cadastre ArcGIS export, GRHQ WMS détaillé, LiDAR WMS) et mises en cache dans
+`data/cache/overlays/` (ignoré par Git).
 
 Le MNT conserve les altitudes du sud du Québec jusqu'au mont Washington (1 917 m OSM / 1 908 m dans le MNT) ; les
 contrôles de vérification incluent le mont Jacques-Cartier (1 182 m au maillage), le mont Tremblant (926 m), Québec
@@ -300,18 +357,19 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 24 tests unitaires Vitest
+npm test             # 28 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 30 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 36 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 8 plugins et des 23 367 noms de rues, exagération par
-defaut 6×, clic gauche = déplacement, clic droit = orbite, zoom vers le curseur, apparition sans chevauchement des noms
-de villes et de rues, option « Noms de rues » désactivable, préréglage Gaspésie avec bascule z11, boussole, boutons
-+ / −, bascule 2D/3D, clavier, contrôles des plugins, exagération 60×, export PNG téléchargé, résolution adaptative en 4K
-et absence d'erreurs console.
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 9 plugins, des 23 367 noms de rues et des 5 sources
+d’imagerie, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement, clic droit =
+orbite, zoom vers le curseur, apparition sans chevauchement des noms de villes et de rues, option « Noms de rues »
+désactivable, préréglage Gaspésie avec bascule z11, boussole, boutons + / −, bascule 2D/3D, clavier, contrôles des
+plugins, exagération 60×, export PNG téléchargé, API et affichage effectif des trois couches Données Québec (Cadastre,
+LiDAR, GRHQ), résolution adaptative en 4K et absence d’erreurs console.
 
 ## Limites et choix assumés
 
@@ -332,9 +390,17 @@ et absence d'erreurs console.
   160) ; les autres affichent leur identifiant HYBAS dans la sonde.
 - **Ombres** : l'ombrage est directionnel (normales + occlusion de vallée) sans shadow mapping ; les ombres portées
   géométriques ne sont pas simulées.
-- **Imagerie Esri** : fournie à titre de fond de carte avec attribution ; vérifier les conditions d'utilisation Esri
-  pour tout usage autre que personnel/local. Le MNT Terrarium, les vecteurs OSM/OpenMapTiles et HydroBASINS ont leurs
-  licences propres.
+- **Imagerie multi-sources** : Esri World Imagery, Sentinel-2 cloudless 2020/2025 (EOX, CC BY-NC-SA 4.0, usage non
+  commercial ; licence commerciale requise auprès d’EOX pour un usage commercial), NASA GIBS (MODIS Terra, image
+  quotidienne du 2024-09-15 avec nuages résiduels) et USGS NAIP (États-Unis seulement, repli Esri ailleurs). Les
+  mosaïques sont préconstruites à 8192×4096 ; la résolution native des sources est supérieure mais n’est pas exploitée
+  au-delà de cette grille régionale.
+- **Couches Données Québec optionnelles** : elles dépendent des services WMS/ArcGIS en ligne du gouvernement du Québec
+  (disponibilité, latence et style non contrôlés) ; le proxy local met les images en cache mais le premier affichage
+  d’une zone nécessite Internet. Le Cadastre n’est rendu par le service qu’au zoom maximal (≤ 7,5 km) et limité à
+  ±3,6 km autour de la cible ; les lits LiDAR ne sont disponibles que dans les secteurs acquis et à ≤ 32 km ; la GRHQ
+  est disponible jusqu’à 450 km. Ces couches sont désactivées par défaut et n’ont aucun coût lorsqu’elles sont masquées.
+  Le MNT Terrarium, les vecteurs OSM/OpenMapTiles, EOX, NASA, USGS, Esri et HydroBASINS ont leurs licences propres.
 - **Premier build réseau** : `npm run data:build` télécharge plusieurs centaines de Mo de tuiles sources. Les données
   générées ne sont pas committées.
 - **Pas de mode hors-ligne « données incluses »** : cloner le dépôt ne suffit pas, il faut lancer `npm run setup` ou
@@ -353,7 +419,7 @@ src/            application TypeScript (WebGL2, plugins, UI)
 plugins/        plugins externes chargés à chaud
 config/         emprise, préréglages, palette et noms des bassins
 scripts/        pipeline de données, tests e2e, benchmark, captures
-server/         serveur local de production
+server/         serveur local de production + overlay-proxy.mjs (proxy WMS/ArcGIS avec cache)
 tests/          tests unitaires Vitest
 docs/           captures d'écran
 AGENTS.md       instructions agents / mémoire du workspace DSH
@@ -362,7 +428,12 @@ AGENTS.md       instructions agents / mémoire du workspace DSH
 ## Sources, attributions et licences des données
 
 - **Relief** : Terrain Tiles (Terrarium) — AWS Open Data / Mapzen, dérivés de plusieurs jeux d'altitude ouverts.
-- **Imagerie** : Esri, Maxar, Earthstar Geographics, and the GIS User Community (Esri World Imagery).
+- **Imagerie** : Esri, Maxar, Earthstar Geographics, and the GIS User Community (Esri World Imagery) ; Sentinel-2
+  cloudless 2020 et 2025 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020/2025, CC BY-NC-SA
+  4.0) ; NASA EOSDIS GIBS (MODIS Terra Corrected Reflectance True Color, 2024-09-15) ; USGS The National Map / NAIP.
+- **Données Québec (couches optionnelles)** : © Gouvernement du Québec — Cadastre du Québec (lots rénovés, ministère
+  de l’Énergie et des Ressources naturelles / MERN) ; Géobase du réseau hydrographique du Québec (GRHQ, MRNF/MELCCFP) ;
+  lits d’écoulement potentiels issus du LiDAR (MRNF).
 - **Vecteurs** : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap (données OSM sous ODbL).
 - **Bassins versants** : HydroBASINS v1c — WWF / HydroSHEDS (niveau 6).
 

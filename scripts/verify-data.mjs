@@ -75,8 +75,15 @@ if (manifest.streets) {
 }
 
 if (manifest.imagery) {
-  const f = fileFor(manifest.imagery.url);
-  ok(fs.existsSync(f) && fs.statSync(f).size > 500000, 'imagerie absente ou trop petite');
+  const sources = manifest.imagery.sources || [];
+  ok(sources.length >= 3, 'il faut au moins 3 sources d’imagerie');
+  ok(sources.some((s) => s.id === manifest.imagery.defaultSource), 'source d’imagerie par défaut absente');
+  for (const src of sources) {
+    const f = fileFor(src.url);
+    ok(fs.existsSync(f) && fs.statSync(f).size > 500000, `imagerie absente ou trop petite : ${src.id}`);
+    ok(src.attribution && src.name && src.width === manifest.imagery.width && src.height === manifest.imagery.height, `métadonnées d’imagerie incomplètes : ${src.id}`);
+  }
+  console.log(`  imageries: ${sources.map((s) => `${s.id} (${(s.bytes / 1048576).toFixed(1)} Mo)`).join(', ')} ; défaut ${manifest.imagery.defaultSource}`);
 }
 if (manifest.basins) {
   const f = fileFor(manifest.basins.url);
@@ -90,7 +97,7 @@ if (manifest.basins) {
   }
 }
 
-const total = [manifest.dem.heightUrl, manifest.dem.normalUrl, manifest.imagery?.url, manifest.water?.maskUrl, manifest.streets?.url, ...manifest.vectors.zooms.map((z) => z.url), manifest.basins?.url, manifest.basins?.textureUrl]
+const total = [manifest.dem.heightUrl, manifest.dem.normalUrl, ...(manifest.imagery?.sources || []).map((s) => s.url), manifest.water?.maskUrl, manifest.streets?.url, ...manifest.vectors.zooms.map((z) => z.url), manifest.basins?.url, manifest.basins?.textureUrl]
   .filter(Boolean).reduce((sum, url) => sum + (fs.existsSync(fileFor(url)) ? fs.statSync(fileFor(url)).size : 0), 0);
 console.log(`  données: ${(total / 1048576).toFixed(1)} Mo, ${manifest.vectors.zooms.length} zooms vectoriels, ${manifest.basins?.basinCount ?? 0} bassins`);
 if (errors.length) {

@@ -45,15 +45,32 @@ describe('PluginHost — plugins intégrés', () => {
   it('charge les plugins intégrés et expose contrôles, overlays et commandes', async () => {
     const { host, store, renderer } = setup();
     for (const p of builtinPlugins()) host.register(p, 'builtin');
-    expect(host.infos.map((i) => i.id)).toEqual(['altimetry', 'hydrography', 'roads', 'places', 'navigation']);
+    expect(host.infos.map((i) => i.id)).toEqual(['altimetry', 'hydrography', 'roads', 'places', 'navigation', 'quebec-data']);
     expect(host.infos.every((i) => i.status === 'loaded')).toBe(true);
-    expect(host.controls.length).toBeGreaterThanOrEqual(11);
+    expect(host.controls.length).toBeGreaterThanOrEqual(20);
+    expect(host.controls.some((c) => c.pluginId === 'altimetry' && c.id === 'imagerySource')).toBe(true);
+    expect(host.controls.filter((c) => c.pluginId === 'quebec-data').map((c) => c.id)).toEqual(['cadastre', 'cadastreOpacity', 'grhq', 'grhqOpacity', 'lidar', 'lidarOpacity', 'quebecNote']);
     expect(host.controls.some((c) => c.pluginId === 'altimetry' && c.id === 'contours')).toBe(true);
     // Un contrôle passe bien par le store
     const contours = host.controls.find((c) => c.id === 'contours')!;
     contours.set?.(false);
     expect(store.get('contours')).toBe(false);
     expect(contours.get?.()).toBe(false);
+    // Source d'imagerie : le choix active l'imagerie si besoin
+    const source = host.controls.find((c) => c.id === 'imagerySource')!;
+    expect(source.type).toBe('select');
+    expect(source.options?.length).toBeGreaterThanOrEqual(1);
+    store.set('imagery', false);
+    source.set?.('s2cloudless-2025');
+    expect(store.get('imagerySource')).toBe('s2cloudless-2025');
+    expect(store.get('imagery')).toBe(true);
+    // Couches Données Québec
+    host.controls.find((c) => c.id === 'cadastre')!.set?.(true);
+    host.controls.find((c) => c.id === 'grhq')!.set?.(true);
+    host.controls.find((c) => c.id === 'lidar')!.set?.(true);
+    expect([store.get('cadastre'), store.get('grhq'), store.get('lidar')]).toEqual([true, true, true]);
+    host.controls.find((c) => c.id === 'grhqOpacity')!.set?.(0.5);
+    expect(store.get('grhqOpacity')).toBe(0.5);
     // Commande de navigation
     await host.run('view:top');
     expect(renderer.calls.topView).toBe(1);

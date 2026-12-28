@@ -7,6 +7,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { handleOverlayApi } from './overlay-proxy.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -119,6 +120,14 @@ function serveFile(req, res, file, { cacheControl = 'no-cache', allowGzip = fals
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
+  if (urlPath.startsWith('/api/overlay')) {
+    handleOverlayApi(req, res, new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`), ROOT).catch((err) => {
+      console.error('[overlay]', err);
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'erreur interne du proxy d’overlay' }));
+    });
+    return;
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return; }
   if (urlPath === '/api/plugins') { sendJson(res, 200, { plugins: listPlugins() }); return; }
   if (urlPath === '/api/health') { sendJson(res, 200, { ok: true, name: 'hypermap', version: '0.1.0', plugins: listPlugins().length }); return; }

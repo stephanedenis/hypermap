@@ -56,7 +56,10 @@ function writeManifest() {
       minMeters: dem.minMeters, maxMeters: dem.maxMeters, meanMeters: dem.meanMeters, stdMeters: dem.stdMeters,
       source: dem.source, sourceZoom: dem.sourceZoom,
     },
-    imagery: imagery ? { url: '/data/raster/imagery.jpg', width: imagery.width, height: imagery.height, attribution: imagery.attribution, bytes: imagery.bytes } : null,
+    imagery: imagery && Array.isArray(imagery.sources) ? {
+      width: imagery.width, height: imagery.height, defaultSource: imagery.defaultSource || imagery.sources[0].id,
+      sources: imagery.sources.map((s) => ({ id: s.id, name: s.name, url: s.url, attribution: s.attribution, note: s.note || '', bytes: s.bytes, width: s.width, height: s.height, zoom: s.zoom, ...(s.fallback ? { fallback: s.fallback } : {}) })),
+    } : null,
     vectors: {
       url: '/data/vectors/index.json', attribution: vectorIndex.attribution || '© OpenStreetMap contributors',
       zooms: vectorIndex.zooms.map((z) => ({ zoom: z.zoom, url: `/data/${z.file}`, bytes: z.bytes, stats: z.stats, lineVertices: z.lines.vertexCount, placeCount: z.places?.length ?? 0, peakCount: z.peaks?.length ?? 0 })),
@@ -71,9 +74,10 @@ function writeManifest() {
     camera: region.camera,
     attributions: [
       'Relief : Terrain Tiles (Terrarium) — AWS Open Data / Mapzen',
-      imagery ? `Imagerie : ${imagery.attribution}` : null,
+      ...(imagery && Array.isArray(imagery.sources) ? imagery.sources.map((src) => `Imagerie (${src.name}) : ${src.attribution}`) : []),
       'Vecteurs et noms de rues : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap',
       basinsInfo ? 'Bassins versants : HydroBASINS v1c — WWF / HydroSHEDS' : null,
+      'Couches optionnelles Données Québec : Cadastre du Québec, GRHQ et lits d’écoulement potentiels LiDAR — © Gouvernement du Québec',
     ].filter(Boolean),
   };
   const file = path.join(ROOT, 'data/manifest.json');

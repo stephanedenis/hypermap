@@ -6,6 +6,7 @@ import { BuiltinOverlay } from '../overlays/builtin-overlay';
 import { TerrainLayer } from '../layers/terrain-layer';
 import { VectorLayer, type RenderEnv } from '../layers/vector-layer';
 import { BasinLayer } from '../layers/basin-layer';
+import { DynamicOverlayLayer, type OverlayRequest, type OverlaySourceMeta } from '../layers/overlay-layer';
 import { Heightfield } from '../sources/heightfield';
 import { fetchBinary, fetchHmpk, fetchImage, fetchJson, pickVectorZoom } from '../sources/dataset';
 import { BasinIndex } from '../sources/basin-index';
@@ -43,6 +44,7 @@ export class HypermapRenderer {
   readonly vectors = new VectorLayer();
   readonly basins = new BasinLayer();
   readonly builtinOverlay = new BuiltinOverlay();
+  readonly overlayLayer = new DynamicOverlayLayer();
   readonly callbacks: RendererCallbacks;
   gl!: WebGL2RenderingContext;
   heightfield!: Heightfield;
@@ -72,6 +74,12 @@ export class HypermapRenderer {
   private hoverX = 0; private hoverY = 0; private hoverDirty = false;
   private hoverActive = false;
   private didDrag = false;
+  private imageryRequests = new Set<string>();
+  private imageryWarned = new Set<string>();
+  private overlaySignatures = '';
+  private overlayCameraSig = '';
+  private overlayDirty = true;
+  private overlayLastCamChange = 0;
 
   constructor(canvas: HTMLCanvasElement, overlayCanvas: HTMLCanvasElement, manifest: Manifest, store: Store<AppState>, callbacks: RendererCallbacks = {}) {
     this.canvas = canvas;
@@ -117,8 +125,18 @@ export class HypermapRenderer {
       fetchBinary(m.dem.heightUrl, (l, t) => progress('MNT (hauteurs)…', t ? (l / t) * 0.35 : null)),
       fetchBinary(m.dem.normalUrl, (l, t) => progress('MNT (normales)…', t ? 0.35 + (l / t) * 0.2 : null)),
     ]);
-    const imageryP = m.imagery
-      ? fetchImage(m.imagery.url).catch((err) => { console.warn('[HyperMap] imagerie indisponible:', err); return null; })
+    const imageryCfg = m.imagery;
+    const defaultImagery = imageryCfg && imageryCfg.sources.length
+      ? (imageryCfg.sources.find((s) => s.id === imageryCfg.defaultSource) ?? imageryCfg.sources[0])
+      : null;
+    const requestedImagery = imageryCfg && imageryCfg.sources.length
+      ? (imageryCfg.sources.find((s) => s.id === this.store.get('imagerySource')) ?? defaultImagery)
+      : null;
+    if (requestedImagery && this.store.get('imagerySource') !== requestedImagery.id) this.store.set('imagerySource', requestedImagery.id);
+    const imageryP = requestedImagery
+      ? fetchImage(requestedImagery.url)
+          .then((image) => ({ id: requestedImagery.id, image }))
+          .catch((err) => { console.warn('[HyperMap] imagerie indisponible:', err); return null; })
       : Promise.resolve(null);
     const basinCfg = m.basins;
     const basinColorP = basinCfg?.textureUrl
@@ -155,6 +173,9 @@ export class HypermapRenderer {
           .then((data) => Array.isArray(data.labels) ? data.labels : [])
           .catch((err) => { console.warn('[HyperMap] noms de rues indisponibles:', err); return []; })
       : Promise.resolve([] as RoadName[]);
+    const overlaySourcesP = fetchJson<{ sources: OverlaySourceMeta[] }>('/api/overlays/sources')
+      .then((data) => Array.isArray(data.sources) ? data.sources : [])
+      .catch(() => [] as OverlaySourceMeta[]);
     const initialZoom = pickVectorZoom(m, this.camera.desired.distance, this.store.get('exaggeration'));
     this.wantedZoom = initialZoom;
     progress('Chargement des données vectorielles…', 0.78);
@@ -163,6 +184,9 @@ export class HypermapRenderer {
     this.activeZoom = info.zoom;
     await basinP;
     this.streetLabels = await streetsP;
+    const overlaySources = await overlaySourcesP;
+    this.overlayLayer.init(gl, { west: this.domain.west, south: this.domain.south, east: this.domain.east, north: this.domain.north }, overlaySources, (message) => this.callbacks.onNotice?.(message, 'error'));
+    this.overlayDirty = true;
 
     this.builtinOverlay.getVectorMeta = () => {
       const meta = this.vectors.getMeta(this.activeZoom);
@@ -203,6 +227,8 @@ export class HypermapRenderer {
     this.camera.update(dt);
     this.updateVectorStreaming();
     const pose = this.camera.pose();
+    this.ensureImagerySource(state);
+    this.updateOverlayRequests(pose, state, now);
 
     if (this.hoverDirty && this.hoverActive && this.dragMode === 'none') {
       this.hoverDirty = false;
@@ -218,7 +244,7 @@ export class HypermapRenderer {
     this.terrain.update(pose, state.exaggeration);
     const sun = sunDirection(state.sunAzimuth, state.sunElevation);
     const env: RenderEnv = { heightTex: this.terrain.heightTexture, sun, fogColor: FOG_COLOR, fogDensity: FOG_DENSITY, time: this.time };
-    this.terrain.draw(pose, state, sun, FOG_COLOR, FOG_DENSITY, this.time);
+    this.terrain.draw(pose, state, sun, FOG_COLOR, FOG_DENSITY, this.time, this.overlayLayer.getBindings());
     this.drawCalls++;
     this.basins.drawOutline(pose, state, env);
     this.drawCalls += 1;
@@ -342,6 +368,92 @@ export class HypermapRenderer {
     this.probe = probe;
     this.probeScreen = screen;
     this.callbacks.onProbe?.(probe);
+  }
+
+  // ------------------------------------------------------------------ Imagerie multi-sources
+  private ensureImagerySource(state: Readonly<AppState>): void {
+    const cfg = this.manifest.imagery;
+    if (!cfg || !cfg.sources.length || !this.terrain.initialized) return;
+    const id = String(state.imagerySource || cfg.defaultSource);
+    const src = cfg.sources.find((s) => s.id === id);
+    if (!src) return;
+    if (this.terrain.hasImagery(id)) {
+      if (this.terrain.currentImageryId !== id) this.terrain.setActiveImagery(id);
+      return;
+    }
+    if (this.imageryRequests.has(id)) return;
+    this.imageryRequests.add(id);
+    fetchImage(src.url)
+      .then((image) => {
+        this.terrain.addImagery(id, image);
+        if (String(this.store.get('imagerySource')) === id) this.terrain.setActiveImagery(id);
+      })
+      .catch((err) => {
+        console.warn(`[HyperMap] imagerie ${id} indisponible:`, err);
+        if (!this.imageryWarned.has(id)) { this.imageryWarned.add(id); this.callbacks.onNotice?.(`Source d’imagerie « ${src.name} » indisponible`, 'error'); }
+      })
+      .finally(() => this.imageryRequests.delete(id));
+  }
+
+  // ------------------------------------------------------------------ Couches optionnelles Données Québec
+  /** Emprise visible approximative (échantillonnage de rayons écran → sol), en degrés. */
+  private computeVisibleOverlayBBox(pose: ReturnType<Camera['pose']>): [number, number, number, number] | null {
+    const inv = pose.invViewProj, exag = this.store.get('exaggeration');
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const add = (x: number, y: number) => { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; };
+    add(pose.targetX, pose.targetY);
+    for (let iy = 0; iy < 5; iy++) {
+      for (let ix = 0; ix < 5; ix++) {
+        const ndcX = ((ix / 4) * 2 - 1) * 0.96, ndcY = ((iy / 4) * 2 - 1) * 0.96;
+        const a = transformPoint(inv, ndcX, ndcY, -1), b = transformPoint(inv, ndcX, ndcY, 1);
+        if (Math.abs(a[3]) < 1e-9 || Math.abs(b[3]) < 1e-9) continue;
+        const o: Vec3 = [a[0] / a[3], a[1] / a[3], a[2] / a[3]];
+        const p1: Vec3 = [b[0] / b[3], b[1] / b[3], b[2] / b[3]];
+        let dx = p1[0] - o[0], dy = p1[1] - o[1], dz = p1[2] - o[2];
+        const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+        const hit = this.heightfield.raycast(o, [dx, dy, dz], this.domain.widthKm, this.domain.heightKm, exag);
+        if (hit) add(hit.x, hit.y);
+      }
+    }
+    if (!Number.isFinite(minX)) return null;
+    const d = this.domain;
+    return [
+      Math.max(d.west, d.west + minX / d.kLon), Math.max(d.south, d.south + minY / d.kLat),
+      Math.min(d.east, d.west + maxX / d.kLon), Math.min(d.north, d.south + maxY / d.kLat),
+    ];
+  }
+
+  /** Carré de ±half km autour de la cible : cadastre (le service exige une très grande échelle) et LiDAR (WMS limité en étendue). */
+  private computeSquareOverlayBBox(pose: ReturnType<Camera['pose']>, half: number): [number, number, number, number] {
+    const d = this.domain;
+    const x0 = Math.max(0, pose.targetX - half), x1 = Math.min(d.widthKm, pose.targetX + half);
+    const y0 = Math.max(0, pose.targetY - half), y1 = Math.min(d.heightKm, pose.targetY + half);
+    return [d.west + x0 / d.kLon, d.south + y0 / d.kLat, d.west + x1 / d.kLon, d.south + y1 / d.kLat];
+  }
+
+  private updateOverlayRequests(pose: ReturnType<Camera['pose']>, state: Readonly<AppState>, now: number): void {
+    if (!this.overlayLayer.ready) return;
+    const enabled = { cadastre: Boolean(state.cadastre), grhq: Boolean(state.grhq), lidar: Boolean(state.lidar) };
+    const sig = `${+enabled.cadastre}|${+enabled.grhq}|${+enabled.lidar}|${state.cadastreOpacity}|${state.grhqOpacity}|${state.lidarOpacity}`;
+    const camSig = `${pose.targetX.toFixed(2)},${pose.targetY.toFixed(2)},${pose.distance.toFixed(2)},${pose.yaw.toFixed(1)},${pose.pitch.toFixed(1)}`;
+    if (camSig !== this.overlayCameraSig) { this.overlayCameraSig = camSig; this.overlayDirty = true; this.overlayLastCamChange = now; }
+    if (sig !== this.overlaySignatures) { this.overlaySignatures = sig; this.overlayDirty = true; }
+    if (!this.overlayDirty) return;
+    // Laisse la caméra se stabiliser avant de demander de nouvelles images (sauf changement d'activation).
+    if (now - this.overlayLastCamChange < 320) return;
+    const anyEnabled = enabled.cadastre || enabled.grhq || enabled.lidar;
+    const visible = anyEnabled ? this.computeVisibleOverlayBBox(pose) : null;
+    const requests: OverlayRequest[] = [
+      { id: 'cadastre', enabled: enabled.cadastre, opacity: state.cadastreOpacity, bbox: enabled.cadastre ? this.computeSquareOverlayBBox(pose, 3.6) : null },
+      { id: 'grhq', enabled: enabled.grhq, opacity: state.grhqOpacity, bbox: visible },
+      { id: 'lidar', enabled: enabled.lidar, opacity: state.lidarOpacity, bbox: enabled.lidar ? this.computeSquareOverlayBBox(pose, 21) : null },
+    ];
+    this.overlayLayer.update(requests, pose.distance);
+    this.overlayDirty = this.overlayLayer.isLoading();
+  }
+
+  overlayStatus(): Record<string, { active: boolean; loading: boolean; error: string | null; rect: [number, number, number, number] | null }> {
+    return this.overlayLayer.status();
   }
 
   heightAtLonLat(lon: number, lat: number): number {
@@ -561,6 +673,7 @@ export class HypermapRenderer {
   dispose(): void {
     this.disposed = true;
     this.stop();
+    this.overlayLayer.dispose();
     this.terrain.dispose();
     this.vectors.dispose();
     this.basins.dispose();

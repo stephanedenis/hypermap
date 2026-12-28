@@ -2,6 +2,7 @@ import { createProgram, createTexture2DFromData, createTexture2DFromImage, getUn
 import { sphereInFrustum, type Vec3 } from '../core/math';
 import type { CameraPose } from '../core/camera';
 import type { AppState, Manifest } from '../types';
+import type { OverlayBinding } from './overlay-layer';
 
 const GRID = 48;
 const MAX_DEPTH = 8;
@@ -48,6 +49,15 @@ uniform float uBasinAlpha;
 uniform sampler2D uWaterMask;
 uniform float uWaterEnabled;
 uniform float uTime;
+uniform sampler2D uOverlay0;
+uniform sampler2D uOverlay1;
+uniform sampler2D uOverlay2;
+uniform vec4 uOverlayRect0;
+uniform vec4 uOverlayRect1;
+uniform vec4 uOverlayRect2;
+uniform float uOverlayAlpha0;
+uniform float uOverlayAlpha1;
+uniform float uOverlayAlpha2;
 uniform vec3 uCameraPos;
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
@@ -70,6 +80,14 @@ vec3 hypo(float h) {
   c = mix(c, vec3(0.90, 0.88, 0.85), smoothstep(1350.0, 1700.0, h));
   c = mix(c, vec3(1.0, 1.0, 1.0), smoothstep(1700.0, 2000.0, h));
   return c;
+}
+
+void blendOverlay(sampler2D tex, vec4 rect, float alpha, vec2 uv, inout vec3 col) {
+  if (alpha <= 0.001) return;
+  vec2 t = (uv - rect.xy) / rect.zw;
+  if (t.x < 0.0 || t.x > 1.0 || t.y < 0.0 || t.y > 1.0) return;
+  vec4 oc = texture(tex, t);
+  col = mix(col, oc.rgb, clamp(oc.a * alpha, 0.0, 1.0));
 }
 
 void main() {
@@ -146,6 +164,11 @@ void main() {
     col = mix(col, waterCol, waterMix);
   }
 
+  // Couches optionnelles (Cadastre, GRHQ, lits d'écoulement LiDAR) : images WMS/ArcGIS drapées sur le terrain.
+  blendOverlay(uOverlay0, uOverlayRect0, uOverlayAlpha0, vUv, col);
+  blendOverlay(uOverlay1, uOverlayRect1, uOverlayAlpha1, vUv, col);
+  blendOverlay(uOverlay2, uOverlayRect2, uOverlayAlpha2, vUv, col);
+
   // Brume atmosphérique.
   float fog = 1.0 - exp(-dist * uFogDensity);
   col = mix(col, uFogColor, clamp(fog, 0.0, 0.82));
@@ -166,7 +189,8 @@ export class TerrainLayer {
   private instanceCount = 0;
   private heightTex!: WebGLTexture;
   private normalTex!: WebGLTexture;
-  private imageryTex: WebGLTexture | null = null;
+  private imageryTextures = new Map<string, WebGLTexture>();
+  private activeImageryId: string | null = null;
   private basinTex: WebGLTexture | null = null;
   private waterMaskTex: WebGLTexture | null = null;
   private widthKm = 1;
@@ -177,8 +201,11 @@ export class TerrainLayer {
   private scratch: PatchInstance = { u0: 0, v0: 0, du: 1, dv: 1, lod: 0, drop: 0 };
   get heightTexture(): WebGLTexture { return this.heightTex; }
   get basinTexture(): WebGLTexture | null { return this.basinTex; }
+  get initialized(): boolean { return Boolean(this.gl && this.program); }
+  get currentImageryId(): string | null { return this.activeImageryId; }
+  hasImagery(id: string): boolean { return this.imageryTextures.has(id); }
 
-  init(gl: WebGL2RenderingContext, manifest: Manifest, heightBuffer: ArrayBuffer, normalBuffer: ArrayBuffer, imagery: TexImageSource | null, basinImage: TexImageSource | null = null, waterMaskImage: TexImageSource | null = null): void {
+  init(gl: WebGL2RenderingContext, manifest: Manifest, heightBuffer: ArrayBuffer, normalBuffer: ArrayBuffer, imagery: { id: string; image: TexImageSource } | null, basinImage: TexImageSource | null = null, waterMaskImage: TexImageSource | null = null): void {
     this.gl = gl;
     this.manifest = manifest;
     this.widthKm = manifest.projection.widthKm;
@@ -191,13 +218,14 @@ export class TerrainLayer {
       'uHeight', 'uNormal', 'uImagery', 'uViewProj', 'uDomainKm', 'uExag', 'uCameraPos', 'uSunDir',
       'uFogColor', 'uFogDensity', 'uUseImagery', 'uUseHypso', 'uContours', 'uContourStrength', 'uBasin', 'uBasinAlpha',
       'uWaterMask', 'uWaterEnabled', 'uTime',
+      'uOverlay0', 'uOverlay1', 'uOverlay2', 'uOverlayRect0', 'uOverlayRect1', 'uOverlayRect2', 'uOverlayAlpha0', 'uOverlayAlpha1', 'uOverlayAlpha2',
     ]);
 
     const half = new Uint16Array(heightBuffer);
     this.heightTex = createTexture2DFromData(gl, W, H, gl.R16F, gl.RED, gl.HALF_FLOAT, half, { mipmaps: true, filter: gl.LINEAR });
     const normal = new Uint8Array(normalBuffer);
     this.normalTex = createTexture2DFromData(gl, W, H, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, normal, { mipmaps: true, filter: gl.LINEAR });
-    if (imagery) this.imageryTex = createTexture2DFromImage(gl, imagery, { mipmaps: true, srgb: false });
+    if (imagery) { const tex = createTexture2DFromImage(gl, imagery.image, { mipmaps: true, srgb: false }); this.imageryTextures.set(imagery.id, tex); this.activeImageryId = imagery.id; }
     if (basinImage) this.basinTex = createTexture2DFromImage(gl, basinImage, { mipmaps: true, srgb: false });
     if (waterMaskImage) this.waterMaskTex = createTexture2DFromImage(gl, waterMaskImage, { mipmaps: true, srgb: false });
     // Si l'extension de rendu flottant n'est pas là, generateMipmap(R16F) peut échouer : on le signale.
@@ -205,6 +233,22 @@ export class TerrainLayer {
     if (err !== gl.NO_ERROR) console.warn(`[terrain] erreur GL après upload des textures : 0x${err.toString(16)}`);
 
     this.buildTemplate();
+  }
+
+  /** Ajoute (ou remplace) la texture d'une source d'imagerie sans bloquer le rendu courant. */
+  addImagery(id: string, image: TexImageSource): void {
+    if (!this.gl) return;
+    const old = this.imageryTextures.get(id);
+    const tex = createTexture2DFromImage(this.gl, image, { mipmaps: true, srgb: false });
+    this.imageryTextures.set(id, tex);
+    if (old) this.gl.deleteTexture(old);
+    if (!this.activeImageryId) this.activeImageryId = id;
+  }
+
+  setActiveImagery(id: string): boolean {
+    if (!this.imageryTextures.has(id)) return false;
+    this.activeImageryId = id;
+    return true;
   }
 
   private buildTemplate(): void {
@@ -308,7 +352,7 @@ export class TerrainLayer {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * 6);
   }
 
-  draw(pose: CameraPose, state: AppState, sun: Vec3, fogColor: Vec3, fogDensity: number, time = 0): void {
+  draw(pose: CameraPose, state: AppState, sun: Vec3, fogColor: Vec3, fogDensity: number, time = 0, overlays: OverlayBinding[] = []): void {
     if (this.instanceCount === 0) return;
     const gl = this.gl;
     gl.useProgram(this.program);
@@ -323,8 +367,9 @@ export class TerrainLayer {
     gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.normalTex);
+    const imageryTex = this.activeImageryId ? this.imageryTextures.get(this.activeImageryId) ?? null : null;
     gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, this.imageryTex ?? this.normalTex);
+    gl.bindTexture(gl.TEXTURE_2D, imageryTex ?? this.normalTex);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, this.basinTex ?? this.normalTex);
     gl.activeTexture(gl.TEXTURE4);
@@ -338,6 +383,19 @@ export class TerrainLayer {
     gl.uniform1f(u.uBasinAlpha, state.basins && this.basinTex ? state.basinOpacity : 0);
     gl.uniform1f(u.uWaterEnabled, state.water && this.waterMaskTex ? 1 : 0);
     gl.uniform1f(u.uTime, time);
+    for (let i = 0; i < 3; i++) {
+      const b = overlays[i];
+      gl.activeTexture(gl.TEXTURE5 + i);
+      gl.bindTexture(gl.TEXTURE_2D, b?.active && b.texture ? b.texture : this.normalTex);
+      gl.uniform1i(u[`uOverlay${i}`], 5 + i);
+      if (b?.active && b.texture) {
+        gl.uniform4f(u[`uOverlayRect${i}`], b.rect[0], b.rect[1], b.rect[2], b.rect[3]);
+        gl.uniform1f(u[`uOverlayAlpha${i}`], Math.max(0, Math.min(1, b.opacity)));
+      } else {
+        gl.uniform4f(u[`uOverlayRect${i}`], 0, 0, 1, 1);
+        gl.uniform1f(u[`uOverlayAlpha${i}`], 0);
+      }
+    }
     gl.uniformMatrix4fv(u.uViewProj, false, pose.viewProj);
     gl.uniform2f(u.uDomainKm, this.widthKm, this.heightKm);
     gl.uniform1f(u.uExag, state.exaggeration);
@@ -345,7 +403,7 @@ export class TerrainLayer {
     gl.uniform3f(u.uSunDir, sun[0], sun[1], sun[2]);
     gl.uniform3f(u.uFogColor, fogColor[0], fogColor[1], fogColor[2]);
     gl.uniform1f(u.uFogDensity, fogDensity);
-    gl.uniform1f(u.uUseImagery, state.imagery && this.imageryTex ? 1 : 0);
+    gl.uniform1f(u.uUseImagery, state.imagery && imageryTex ? 1 : 0);
     gl.uniform1f(u.uUseHypso, state.hypsometric ? 1 : 0);
     gl.uniform1f(u.uContours, state.contours ? 1 : 0);
     gl.uniform1f(u.uContourStrength, 0.92);
@@ -358,7 +416,9 @@ export class TerrainLayer {
     gl?.deleteProgram(this.program);
     gl?.deleteTexture(this.heightTex);
     gl?.deleteTexture(this.normalTex);
-    if (this.imageryTex) gl?.deleteTexture(this.imageryTex);
+    if (gl) for (const tex of this.imageryTextures.values()) gl.deleteTexture(tex);
+    this.imageryTextures.clear();
+    this.activeImageryId = null;
     if (this.basinTex) gl?.deleteTexture(this.basinTex);
     if (this.waterMaskTex) gl?.deleteTexture(this.waterMaskTex);
     gl?.deleteVertexArray(this.vao);
