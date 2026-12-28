@@ -12,10 +12,11 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = path.join(ROOT, 'docs/screenshots');
 const CHROME = process.env.CHROME_PATH || ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find((p) => fs.existsSync(p));
 const shots = [
-  { file: 'sud-quebec.jpg', view: 'sud-quebec', exag: 12, state: {} },
+  { file: 'sud-quebec.jpg', view: 'sud-quebec', exag: 6, state: {} },
   { file: 'quebec-charlevoix-30x.jpg', view: 'quebec-charlevoix', exag: 30, state: {} },
   { file: 'gaspesie-28x.jpg', view: 'gaspesie', exag: 28, state: {} },
   { file: 'montreal.jpg', view: 'montreal', exag: 10, state: {} },
+  { file: 'montreal-rues.jpg', query: 'lon=-73.62&lat=45.51&dist=52&yaw=8&pitch=42&exag=3&immediate=1', state: {} },
   { file: 'sud-quebec-45x.jpg', view: 'sud-quebec', exag: 45, state: { basins: false, contours: true } },
 ];
 fs.mkdirSync(OUT, { recursive: true });
@@ -26,7 +27,8 @@ try {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox', '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=gl', '--disable-dev-shm-usage', '--hide-scrollbars'] });
   for (const shot of shots) {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
-    await page.goto(`${BASE}/?view=${shot.view}&exag=${shot.exag}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    const query = shot.query ?? `view=${shot.view}&exag=${shot.exag}`;
+    await page.goto(`${BASE}/?${query}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
     if (Object.keys(shot.state).length) await page.evaluate((st) => { for (const [k, v] of Object.entries(st)) window.hypermap.store.set(k, v); }, shot.state);
     await page.waitForTimeout(2500);

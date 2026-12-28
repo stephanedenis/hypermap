@@ -163,6 +163,33 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.error { border-color: rgba(255, 107, 94, 0.55); color: #ffd1ca; }
 
+
+/* ---------------- Contrôles de carte (façon Google Maps 3D) ---------------- */
+#map-controls {
+  position: absolute; top: 68px; right: 18px; z-index: 7;
+  display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 5px;
+  background: var(--glass); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(16px) saturate(1.25); -webkit-backdrop-filter: blur(16px) saturate(1.25);
+}
+.mc-btn {
+  width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: #eef4f9;
+  display: grid; place-items: center; cursor: pointer; font-family: inherit; font-size: 21px; font-weight: 600; line-height: 1; padding: 0;
+  transition: background .15s, color .15s, opacity .15s;
+}
+.mc-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.11); }
+.mc-btn:active:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.mc-btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.mc-btn:disabled { opacity: 0.32; cursor: default; }
+.mc-text { font-size: 12px; font-weight: 750; letter-spacing: 0.02em; }
+.mc-text[aria-pressed="true"] { color: #ffd9ae; background: rgba(255, 157, 60, 0.12); }
+.mc-sep { display: block; height: 1px; margin: 2px 5px; background: rgba(255, 255, 255, 0.12); }
+.mc-compass svg { display: block; transform: rotate(var(--bearing, 0deg)); transition: transform .14s linear; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+#mc-north:hover svg { transform: scale(1.08) rotate(var(--bearing, 0deg)); }
+@media (max-width: 760px) {
+  #map-controls { top: 70px; right: 12px; }
+}
+
 /* ---------------- Aide ---------------- */
 .modal { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(3, 8, 13, 0.55); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
 .modal.hidden { display: none !important; }

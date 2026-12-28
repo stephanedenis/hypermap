@@ -10,7 +10,7 @@ import { Heightfield } from '../sources/heightfield';
 import { fetchBinary, fetchHmpk, fetchImage, fetchJson, pickVectorZoom } from '../sources/dataset';
 import { BasinIndex } from '../sources/basin-index';
 import { sunDirection } from './gl';
-import type { AppState, CameraPreset, Manifest, ProbeInfo, VectorPackMeta } from '../types';
+import type { AppState, CameraPreset, Manifest, ProbeInfo, RoadName, VectorPackMeta } from '../types';
 import type { CameraApi, OverlayFrame, PluginApi, TerrainApi } from '../plugin-api';
 
 export interface FrameStats {
@@ -51,6 +51,7 @@ export class HypermapRenderer {
   cssWidth = 1; cssHeight = 1; dpr = 1; renderScale = 1;
   time = 0;
   probe: ProbeInfo | null = null;
+  streetLabels: RoadName[] = [];
   get wantedVectorZoom(): number { return this.wantedZoom; }
   get activeVectorZoom(): number { return this.activeZoom; }
   private probeScreen: { x: number; y: number } | null = null;
@@ -148,6 +149,12 @@ export class HypermapRenderer {
         })().catch((err) => { console.warn('[HyperMap] bassins indisponibles:', err); this.callbacks.onNotice?.('Bassins versants indisponibles : ' + (err as Error).message); })
       : Promise.resolve();
 
+    const streetsCfg = m.streets;
+    const streetsP = streetsCfg
+      ? fetchJson<{ labels: RoadName[] }>(streetsCfg.url)
+          .then((data) => Array.isArray(data.labels) ? data.labels : [])
+          .catch((err) => { console.warn('[HyperMap] noms de rues indisponibles:', err); return []; })
+      : Promise.resolve([] as RoadName[]);
     const initialZoom = pickVectorZoom(m, this.camera.desired.distance, this.store.get('exaggeration'));
     this.wantedZoom = initialZoom;
     progress('Chargement des données vectorielles…', 0.78);
@@ -155,12 +162,14 @@ export class HypermapRenderer {
     await this.vectors.loadZoom(info.zoom, info.url, (l, t) => progress(`Vecteurs (zoom ${info.zoom})…`, t ? 0.78 + (l / t) * 0.2 : null));
     this.activeZoom = info.zoom;
     await basinP;
+    this.streetLabels = await streetsP;
 
     this.builtinOverlay.getVectorMeta = () => {
       const meta = this.vectors.getMeta(this.activeZoom);
       return meta ? { meta: meta as VectorPackMeta, zoom: this.activeZoom } : null;
     };
     this.builtinOverlay.getBasinLabels = () => this.basins.labelsMeta?.labels ?? null;
+    this.builtinOverlay.getStreetLabels = () => this.streetLabels;
     this.overlay.register(this.builtinOverlay as any, 'builtin');
     this.attachInput();
     progress('Prêt.', 1);
@@ -450,8 +459,9 @@ export class HypermapRenderer {
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
       canvas.focus({ preventScroll: true });
-      const usePan = e.button === 2 || e.button === 1 || e.shiftKey;
-      this.dragMode = usePan ? 'pan' : 'orbit';
+      // Façon Google Maps : clic gauche = déplacer, clic droit (ou bouton du milieu) = pivoter/incliner.
+      const useOrbit = e.button === 2 || e.button === 1;
+      this.dragMode = useOrbit ? 'orbit' : 'pan';
       this.dragPointer = e.pointerId;
       this.dragX = e.clientX; this.dragY = e.clientY;
       this.dragStartX = e.clientX; this.dragStartY = e.clientY;
@@ -478,14 +488,10 @@ export class HypermapRenderer {
     });
     const endDrag = (e: PointerEvent) => {
       if (e.pointerId !== this.dragPointer) return;
-      const wasOrbit = this.dragMode === 'orbit';
       this.dragMode = 'none';
       this.dragPointer = -1;
       canvas.classList.remove('dragging');
       if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-      if (wasOrbit && this.dragMoved < 4 && e.button === 0) {
-        // Clic simple : rien de spécial (le double-clic vole vers le point).
-      }
     };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
@@ -495,8 +501,18 @@ export class HypermapRenderer {
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      this.camera.zoomBy(Math.exp(clamp(delta, -400, 400) * 0.00115));
+      const factor = Math.exp(clamp(delta, -400, 400) * 0.00115);
       const p = this.pointerPx(e);
+      // Zoom vers le curseur, comme Google Maps : la cible glisse vers le point visé proportionnellement au zoom.
+      const hit = this.raycastScreen(p.x, p.y);
+      const before = this.camera.desired.distance;
+      this.camera.zoomBy(factor);
+      const applied = this.camera.desired.distance / before;
+      if (hit && Math.abs(1 - applied) > 1e-4) {
+        const shift = 1 - applied;
+        this.camera.desired.x = clamp(this.camera.desired.x + (hit.x - this.camera.desired.x) * shift, 0, this.domain.widthKm);
+        this.camera.desired.y = clamp(this.camera.desired.y + (hit.y - this.camera.desired.y) * shift, 0, this.domain.heightKm);
+      }
       this.hoverX = p.x; this.hoverY = p.y; this.hoverActive = true; this.hoverDirty = true;
     }, { passive: false });
     canvas.addEventListener('dblclick', (e) => {

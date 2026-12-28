@@ -52,12 +52,26 @@ for (const z of manifest.vectors.zooms) {
   ok(pack.meta.zoom === z.zoom, `zoom incohérent dans ${z.url}`);
   ok(pack.meta.lines.ranges.length > 4, `packs de lignes incomplets dans ${z.url}`);
   ok(pack.sections.lineVertices.length === pack.meta.lines.vertexCount * 5, `sommets de lignes incohérents dans ${z.url}`);
+  if (z.zoom >= 10) ok(Array.isArray(pack.meta.roadLabels) && pack.meta.roadLabels.length > 0, `noms de routes absents dans ${z.url}`);
 }
 
 if (manifest.water) {
   const f = fileFor(manifest.water.maskUrl);
   ok(fs.existsSync(f) && fs.statSync(f).size > 10000, 'masque d\'eau absent ou vide');
   ok(manifest.water.width === 8192 && manifest.water.height === 4096, 'dimensions du masque d\'eau inattendues');
+}
+
+if (manifest.streets) {
+  const f = fileFor(manifest.streets.url);
+  ok(fs.existsSync(f), 'fichier de noms de rues absent');
+  if (fs.existsSync(f)) {
+    const streets = JSON.parse(fs.readFileSync(f, 'utf8'));
+    ok(Array.isArray(streets.labels) && streets.labels.length > 1000, 'trop peu de noms de rues');
+    ok(streets.labels.every((l) => typeof l.name === 'string' && typeof l.lon === 'number' && typeof l.lat === 'number' && typeof l.cls === 'string'), 'libellé de rue mal formé');
+    const bad = streets.labels.filter((l) => l.lon < manifest.region.bbox.west || l.lon > manifest.region.bbox.east || l.lat < manifest.region.bbox.south || l.lat > manifest.region.bbox.north);
+    ok(bad.length === 0, `${bad.length} noms de rues hors emprise`);
+    console.log(`  rues: ${streets.labels.length} libellés (${Object.entries(streets.counts).map(([k, v]) => `${k} ${v}`).join(', ')})`);
+  }
 }
 
 if (manifest.imagery) {
@@ -76,7 +90,7 @@ if (manifest.basins) {
   }
 }
 
-const total = [manifest.dem.heightUrl, manifest.dem.normalUrl, manifest.imagery?.url, manifest.water?.maskUrl, ...manifest.vectors.zooms.map((z) => z.url), manifest.basins?.url, manifest.basins?.textureUrl]
+const total = [manifest.dem.heightUrl, manifest.dem.normalUrl, manifest.imagery?.url, manifest.water?.maskUrl, manifest.streets?.url, ...manifest.vectors.zooms.map((z) => z.url), manifest.basins?.url, manifest.basins?.textureUrl]
   .filter(Boolean).reduce((sum, url) => sum + (fs.existsSync(fileFor(url)) ? fs.statSync(fileFor(url)).size : 0), 0);
 console.log(`  données: ${(total / 1048576).toFixed(1)} Mo, ${manifest.vectors.zooms.length} zooms vectoriels, ${manifest.basins?.basinCount ?? 0} bassins`);
 if (errors.length) {

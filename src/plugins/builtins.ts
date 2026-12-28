@@ -32,10 +32,11 @@ const roads: HypermapPlugin = {
 
 const places: HypermapPlugin = {
   id: 'places', name: 'Repères', version: '1.0.0',
-  description: 'Villes et villages, sommets et altitudes.',
+  description: 'Villes et villages, sommets, altitudes et noms de rues selon le zoom.',
   activate(api) {
     api.controls.add({ id: 'places', label: 'Villes et villages', type: 'toggle', order: 1, hint: 'Toponymes adaptés au zoom', get: () => api.state.get('places'), set: (v) => api.state.set('places', v) });
     api.controls.add({ id: 'peaks', label: 'Sommets', type: 'toggle', order: 2, hint: 'Sommets nommés avec altitude (OpenStreetMap)', get: () => api.state.get('peaks'), set: (v) => api.state.set('peaks', v) });
+    api.controls.add({ id: 'roadNames', label: 'Noms de rues', type: 'toggle', order: 3, hint: 'Routes et rues nommées selon le zoom, sans chevauchement des libellés', get: () => api.state.get('roadNames'), set: (v) => api.state.set('roadNames', v) });
   },
 };
 

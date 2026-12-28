@@ -350,6 +350,30 @@ function localizedName(props) {
   return props['name:fr'] || props.name || props.name_en || props.name_int || props['name:latin'] || null;
 }
 
+const ROAD_NAME_CLASSES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
+const ROAD_NAME_ORDER = { motorway: 0, trunk: 1, primary: 2, secondary: 3, tertiary: 4 };
+
+// Point médian (en longueur) de la plus longue ligne d'une géométrie MVT.
+function lineMidpoint(line) {
+  let total = 0;
+  const segs = [];
+  for (let i = 0; i + 1 < line.length; i++) {
+    const len = Math.hypot(line[i + 1].x - line[i].x, line[i + 1].y - line[i].y);
+    segs.push(len); total += len;
+  }
+  if (!segs.length || total <= 0) return line[0] ?? null;
+  let remaining = total / 2;
+  for (let i = 0; i < segs.length; i++) {
+    if (remaining <= segs[i] || i === segs.length - 1) {
+      const t = segs[i] > 0 ? Math.min(1, remaining / segs[i]) : 0;
+      const a = line[i], b = line[i + 1];
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    remaining -= segs[i];
+  }
+  return line[0];
+}
+
 function hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -378,7 +402,8 @@ async function buildZoom(z, template, sourceInfo) {
   const groups = new Map(); // id -> { meta, verts: [] }
   const places = new Map();
   const peaks = new Map();
-  const stats = { tiles: jobs.length, waterPolygons: 0, roadSegments: 0, riverSegments: 0, boundarySegments: 0 };
+  const roadNames = new Map();
+  const stats = { tiles: jobs.length, waterPolygons: 0, roadSegments: 0, riverSegments: 0, boundarySegments: 0, roadLabels: 0 };
 
   function group(id, meta) {
     if (!groups.has(id)) groups.set(id, { meta, verts: [] });
@@ -515,6 +540,34 @@ async function buildZoom(z, template, sourceInfo) {
       }
     }
 
+    // --- noms de routes et rues (z10+) : classes carrossables, hors jonctions et tunnels.
+    if (z >= 10) {
+      const namesLayer = tile.layers.transportation_name;
+      if (namesLayer) {
+        for (let i = 0; i < namesLayer.length; i++) {
+          const f = namesLayer.feature(i);
+          const p = f.properties;
+          if (p.subclass === 'junction' || p.brunnel === 'tunnel' || !ROAD_NAME_CLASSES.has(p.class)) continue;
+          const name = p['name:fr'] || p.name || p.name_en || p.name_int;
+          if (!name || typeof name !== 'string') continue;
+          let pt = null;
+          if (f.type === 1) pt = f.loadGeometry()[0]?.[0] ?? null;
+          else if (f.type === 2) {
+            let longest = null;
+            for (const line of f.loadGeometry()) if (!longest || line.length > longest.length) longest = line;
+            pt = longest ? lineMidpoint(longest) : null;
+          }
+          if (!pt) continue;
+          const [x, y] = tileToWorld(tx, ty, z, pt.x, pt.y, namesLayer.extent);
+          if (x < 0 || y < 0 || x > WIDTH_KM || y > HEIGHT_KM) continue;
+          const lon = WEST + x / K_LON, lat = SOUTH + y / K_LAT;
+          const key = `${name}|${lon.toFixed(3)}|${lat.toFixed(3)}`;
+          if (roadNames.has(key)) continue;
+          roadNames.set(key, { name: name.trim(), lon: +lon.toFixed(5), lat: +lat.toFixed(5), u: +(x / WIDTH_KM).toFixed(7), v: +(y / HEIGHT_KM).toFixed(7), cls: p.class });
+        }
+      }
+    }
+
     // --- sommets
     const peakLayer = tile.layers.mountain_peak;
     if (peakLayer) {
@@ -560,6 +613,8 @@ async function buildZoom(z, template, sourceInfo) {
   const placeList = [...places.values()].sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, 'fr')).slice(0, 900);
   for (const p of peaks.values()) p.ele = correctedPeakElevation(p.ele, p.lon, p.lat);
   const peakList = [...peaks.values()].sort((a, b) => b.ele - a.ele).slice(0, 600);
+  const roadLabelList = [...roadNames.values()].sort((a, b) => ROAD_NAME_ORDER[a.cls] - ROAD_NAME_ORDER[b.cls] || a.name.localeCompare(b.name, 'fr')).slice(0, 1200);
+  stats.roadLabels = roadLabelList.length;
 
   if (waterPolys) {
     const outFile = path.join(CACHE, 'water-polygons.json');
@@ -571,13 +626,14 @@ async function buildZoom(z, template, sourceInfo) {
     lines: { vertices: 'lineVertices', stride: 5, vertexCount: cursor, ranges },
     places: placeList,
     peaks: peakList,
+    roadLabels: roadLabelList,
     stats,
   };
   const outFile = path.join(OUT, `z${z}.hmpk`);
   const result = writeHmpk(outFile, meta, [
     { name: 'lineVertices', type: 'f32', data: lineVerts, itemSize: 5 },
   ]);
-  console.log(`[vectors z=${z}] ${stats.tiles} tuiles, routes ${Math.round(stats.roadSegments)} seg, rivières ${Math.round(stats.riverSegments)} seg, frontières ${Math.round(stats.boundarySegments)} seg, ${placeList.length} lieux, ${peakList.length} sommets, ${(result.bytes / 1048576).toFixed(1)} Mo, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  console.log(`[vectors z=${z}] ${stats.tiles} tuiles, routes ${Math.round(stats.roadSegments)} seg, rivières ${Math.round(stats.riverSegments)} seg, frontières ${Math.round(stats.boundarySegments)} seg, ${placeList.length} lieux, ${peakList.length} sommets, ${roadLabelList.length} noms de routes, ${(result.bytes / 1048576).toFixed(1)} Mo, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
   return { zoom: z, file: `vectors/z${z}.hmpk`, bytes: result.bytes, ...meta, attribution: undefined };
 }
 

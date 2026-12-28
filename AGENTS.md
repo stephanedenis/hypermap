@@ -5,7 +5,8 @@ Instructions pour les agents (DSH et autres) qui travaillent dans ce dépôt.
 ## Contexte
 
 - **HyperMap** est une application locale de carte 3D en relief du **sud du Québec et des régions voisines** :
-  relief exagérable de 1× à 80×, plans d'eau, rivières, routes, frontières, localités, sommets,
+  relief exagérable de 1× à 80× (6× par défaut), plans d'eau, rivières, routes, frontières, localités, sommets,
+  noms de rues progressifs sans chevauchement (option désactivable),
   courbes de niveau, teinte altimétrique, imagerie satellite et **bassins versants HydroBASINS**.
 - Le dépôt Git est `stephanedenis/hypermap` (GitHub, distant `origin`, branche `main`).
 - Le dossier est enregistré comme **workspace DSH « hypermap »** (visible dans la barre latérale de DSH Web/Desktop).
@@ -35,8 +36,8 @@ Ne jamais committer `data/`, `dist/`, `.venv/`, `node_modules/`.
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 24 vérifications) |
-| `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 30 vérifications) |
+| `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut les noms de rues z12) |
 | `npm run data:build -- manifest verify` | Réécrit seulement le manifeste puis vérifie les données |
 | `npm run benchmark` | Mesures FPS/triangles sur plusieurs résolutions et vues |
 | `npm run screenshots` | Régénère `docs/screenshots/*.jpg` depuis le build de production |
@@ -54,7 +55,7 @@ src/
   layers/terrain-layer.ts  heightmap GPU R16F + normales RG8 + imagerie + bassin + masque d'eau ; quadtree LOD
   layers/vector-layer.ts   rivières, routes, frontières (rubans GPU par zoom)
   layers/basin-layer.ts    contours des bassins (le remplissage est peint par le shader du terrain)
-  overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (lieux, sommets, bassins, boussole, échelle)
+  overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, sommets, bassins, rues, échelle)
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
   plugins/builtins.ts      5 plugins intégrés (altimétrie, hydrographie, voirie, repères, navigation)
   ui/app-ui.ts             DOM : HUD, préréglages, contrôles générés par plugins, aide, notifications
@@ -78,6 +79,15 @@ data/                      généré, ignoré par Git
 - **Bassins** : `basin-colors.png` (4096×2048, RGBA) est peint dans le shader du terrain ; `basins.hmpk` ne contient que
   les contours (densifiés ≤ 4 km). Les remplissages ne sont plus des maillages GPU.
 - **Caméra** : `Camera.update()` invalide `lastPose` ; ne jamais mettre en cache `pose()` au-delà d'une frame sans invalider.
+  Contrôles souris façon Google Maps : clic gauche = `panByPixels`, clic droit/milieu = `orbit`, molette = zoom vers le
+  curseur (la cible glisse vers le point visé proportionnellement au facteur de zoom). Le cluster HTML `#map-controls`
+  (zoom +/−, bascule 2D/3D, boussole) est piloté par `AppUI.updateMapControls()` depuis `setStats` ; ne pas réintroduire
+  de boussole dessinée dans l'overlay.
+- **Libellés** : `BuiltinOverlay` réserve d'abord les zones de l'interface (barre latérale, topbar, contrôles, mini-carte,
+  HUD), puis place villes → sommets → bassins → routes/rues ; tout libellé qui chevaucherait un rectangle déjà réservé est
+  omis. Les noms de rues (z11) viennent de `vec.meta.roadLabels` (z10/z11) + `data/labels/streets.json` (z12) ; les
+  paliers secondaires/tertiaires s'ajoutent selon `frame.pose.distance`. L'état `roadNames` (défaut `true`) est exposé par
+  le contrôle « Noms de rues » du plugin `places`.
 - **HMPK** : format binaire maison `magic HMPK + version + jsonLen + binLen + JSON + sections alignées`.
   `scripts/lib/hmpk.mjs` (Node, copie) et `src/sources/hmpk.ts` (navigateur, vues sans copie) doivent rester cohérents.
   Les offsets de `readHmpk` sont relatifs à la vue `bytes`, pas au buffer sous-jacent.
@@ -116,6 +126,7 @@ Sources ouvertes, téléchargées avec cache dans `data/cache/` (ignoré) :
 | MNT 8192×4096, z11 Terrarium | AWS Open Data / Mapzen | `scripts/data/build-dem.py` | `data/dem/height.f16`, `normal.bin`, `meta.json` |
 | Imagerie 8192×4096, z10 | Esri World Imagery | `scripts/data/build-imagery.py` | `data/raster/imagery.jpg` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
+| Noms de rues z12 | OpenFreeMap / OSM (tuiles z12 des localités) | `scripts/fetch-streets.mjs` | `data/labels/streets.json` (≈ 23 000 libellés) |
 | Masque d'eau 8192×4096 | polygones eau OpenMapTiles z11 | `scripts/data/build-watermask.py` | `data/raster/water-mask.png` |
 | Bassins niveau 6 | HydroBASINS v1c (WWF/HydroSHEDS) | `scripts/data/build-basins.py`, `scripts/pack-basins.mjs` | `data/basins/*` |
 | Manifeste | orchestrateur | `scripts/build-data.mjs` | `data/manifest.json` |
@@ -128,8 +139,10 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 
 - `npm test` : 24 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost, OverlayManager,
   plugins externes réels).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 24 points
-  (WebGL2 matériel, plugins, overlays, sonde, orbite/zoom/pan, préréglage Gaspésie, clavier, contrôles, 60×, export PNG, 4K).
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 30 points
+  (WebGL2 matériel, plugins, overlays, sonde, 6× par défaut, clic gauche = pan, clic droit = orbite, zoom vers le curseur,
+  noms de villes/rues sans chevauchement + option désactivable, boussole, zoom +/−, 2D/3D, préréglage Gaspésie, clavier,
+  contrôles, 60×, export PNG, 4K).
   En cas d'échec, le script nettoie le serveur et sort en code 1.
 - `npm run benchmark` : tableau FPS/triangles/tampon interne (Chrome headless, GPU matériel).
 - Les captures de `docs/screenshots/` sont régénérables par `npm run screenshots`.

@@ -15,6 +15,7 @@
     "data:dem": "node scripts/py.mjs scripts/data/build-dem.py",
     "data:imagery": "node scripts/py.mjs scripts/data/build-imagery.py",
     "data:vectors": "node scripts/fetch-vectors.mjs && node scripts/py.mjs scripts/data/build-watermask.py",
+    "data:streets": "node scripts/fetch-streets.mjs",
     "data:watermask": "node scripts/py.mjs scripts/data/build-watermask.py",
     "data:basins": "node scripts/py.mjs scripts/data/build-basins.py && node scripts/pack-basins.mjs",
     "data:manifest": "node scripts/build-data.mjs manifest verify",

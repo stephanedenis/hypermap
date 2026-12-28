@@ -23,6 +23,7 @@ export class AppUI {
   private unsubStore: () => void;
   private unsubRegistry: () => void;
   private maxPresetsShown = 0;
+  private last3DPitch = 35;
 
   constructor(deps: { store: Store<AppState>; host: PluginHost; renderer: HypermapRenderer; manifest: Manifest }) {
     this.store = deps.store;
@@ -37,6 +38,7 @@ export class AppUI {
     this.unsubStore = this.store.subscribe(() => this.onStateChange());
     this.unsubRegistry = this.host.onChange(() => { this.renderPresets(); this.renderControls(); this.renderPluginStatus(); });
     this.onStateChange();
+    this.updateMapControls();
   }
 
   private bindStaticControls(): void {
@@ -48,7 +50,11 @@ export class AppUI {
       if (btn) this.store.set('exaggeration', Number(btn.dataset.exag));
     });
     $('btn-rotate').addEventListener('click', () => this.store.set('autoRotate', !this.store.get('autoRotate')));
-    $('btn-top').addEventListener('click', () => this.renderer.topView());
+    // Contrôles de carte façon Google Maps 3D : zoom +/−, bascule 2D/3D, boussole.
+    $('mc-zoom-in').addEventListener('click', () => this.renderer.camera.zoomBy(0.72));
+    $('mc-zoom-out').addEventListener('click', () => this.renderer.camera.zoomBy(1 / 0.72));
+    $('mc-tilt').addEventListener('click', () => this.toggleTilt());
+    $('mc-north').addEventListener('click', () => this.renderer.camera.setYaw(0));
     $('btn-reset').addEventListener('click', () => { this.renderer.resetView(); this.setActivePreset(this.manifest.camera.presets[0]?.id ?? null); });
     $('btn-shot').addEventListener('click', () => void this.saveScreenshot());
     $('btn-full').addEventListener('click', () => this.toggleFullscreen());
@@ -56,6 +62,34 @@ export class AppUI {
     $('help-close').addEventListener('click', () => this.closeHelp());
     $('help').addEventListener('click', (e) => { if (e.target === $('help')) this.closeHelp(); });
     window.addEventListener('fullscreenchange', () => { $('btn-full').classList.toggle('active', Boolean(document.fullscreenElement)); this.renderer.resize(); });
+  }
+
+  /** Bascule 2D (vue de dessus, nord en haut) ↔ 3D (relief incliné), comme le bouton 2D/3D de Google Maps. */
+  private toggleTilt(): void {
+    const s = this.renderer.camera.desired;
+    if (s.pitch > 70) {
+      this.renderer.camera.flyToXY(s.x, s.y, { pitch: this.last3DPitch, yaw: s.yaw });
+    } else {
+      this.last3DPitch = s.pitch;
+      this.renderer.camera.flyToXY(s.x, s.y, { pitch: 89, yaw: 0 });
+    }
+    this.updateMapControls();
+  }
+
+  /** Synchronise l'état visuel des contrôles de carte avec la caméra (appelé 4×/s via setStats). */
+  private updateMapControls(): void {
+    if (!this.renderer?.camera) return;
+    const s = this.renderer.camera.desired;
+    const tiltBtn = $('mc-tilt');
+    const tilted = s.pitch < 70;
+    tiltBtn.textContent = tilted ? '2D' : '3D';
+    tiltBtn.title = tilted ? 'Passer en vue 2D (vue de dessus)' : 'Passer en vue 3D (relief incliné)';
+    tiltBtn.setAttribute('aria-pressed', String(tilted));
+    const arrow = document.getElementById('mc-north-arrow');
+    arrow?.style.setProperty('--bearing', `${-s.yaw}deg`);
+    const cfg = this.manifest.camera;
+    ($('mc-zoom-in') as HTMLButtonElement).disabled = s.distance <= cfg.minDistanceKm + 1e-3;
+    ($('mc-zoom-out') as HTMLButtonElement).disabled = s.distance >= cfg.maxDistanceKm - 1e-3;
   }
 
   private renderStaticInfo(): void {
@@ -278,6 +312,7 @@ export class AppUI {
   }
 
   setStats(stats: FrameStats): void {
+    this.updateMapControls();
     const fpsEl = $('stat-fps');
     fpsEl.textContent = `${Math.round(stats.fps)} FPS`;
     fpsEl.classList.toggle('bad', stats.fps < 28);

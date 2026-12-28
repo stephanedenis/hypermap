@@ -36,7 +36,8 @@
     ],
     "includeMinorRoadsFromZoom": 11,
     "provider": "openfreemap",
-    "waterMaskZoom": 11
+    "waterMaskZoom": 11,
+    "streetLabelSourceZoom": 12
   },
   "basins": {
     "enabled": true,

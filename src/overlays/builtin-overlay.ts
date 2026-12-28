@@ -1,5 +1,5 @@
 import type { OverlayFrame } from '../plugin-api';
-import type { BasinLabel, Place, ProbeInfo, VectorPackMeta } from '../types';
+import type { BasinLabel, Place, ProbeInfo, RoadName, VectorPackMeta } from '../types';
 import { formatNumberFr } from '../core/math';
 
 interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -14,19 +14,32 @@ function niceDistance(km: number): number {
 
 const FONT_STACK = '"Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
 
-/** Overlay intégré : lieux, sommets, libellés de bassins, boussole, échelle, curseur. */
+/** Overlay intégré : lieux, sommets, bassins, noms de rues, échelle, curseur. */
 export class BuiltinOverlay {
   readonly id = 'builtin-labels';
   readonly title = 'Repères et libellés';
   readonly zIndex = 20;
   getVectorMeta: () => { meta: VectorPackMeta; zoom: number } | null = () => null;
   getBasinLabels: () => BasinLabel[] | null = () => null;
+  getStreetLabels: () => RoadName[] = () => [];
+  /** Statistiques exposées pour les tests e2e et le débogage. */
+  cityLabelsPlaced = 0;
+  roadLabelsPlaced = 0;
+  roadLabelsSample: string[] = [];
   probe: ProbeInfo | null = null;
   probeScreen: { x: number; y: number } | null = null;
 
   draw(ctx: CanvasRenderingContext2D, frame: OverlayFrame): void {
     const { width: w, height: h, state } = frame;
     const placed: Rect[] = [];
+    // Zones occupées par l'interface : aucun libellé n'y est placé (il serait masqué ou tronqué).
+    placed.push({ x0: 0, y0: 0, x1: w, y1: 68 }); // barre supérieure et présets
+    if (w > 900) {
+      placed.push({ x0: 0, y0: 0, x1: 358, y1: h }); // barre latérale
+      placed.push({ x0: w - 76, y0: 0, x1: w, y1: 282 }); // contrôles de carte (zoom, 2D/3D, boussole)
+      if (state.minimap !== false) placed.push({ x0: w - 272, y0: h - 282, x1: w, y1: h - 52 }); // mini-carte
+    }
+    placed.push({ x0: 0, y0: h - 52, x1: w, y1: h }); // HUD inférieur
     const reserve = (x: number, y: number, textWidth: number, size: number, align: 'left' | 'center' | 'right'): boolean => {
       const x0 = align === 'left' ? x - 2 : align === 'center' ? x - textWidth / 2 - 2 : x - textWidth - 2;
       const r: Rect = { x0, y0: y - size, x1: x0 + textWidth + 4, y1: y + size * 0.45 };
@@ -47,6 +60,7 @@ export class BuiltinOverlay {
       ctx.textBaseline = 'alphabetic';
       ctx.lineJoin = 'round';
       let placedPlaces = 0;
+      this.cityLabelsPlaced = 0;
       for (const p of candidates) {
         if (placedPlaces >= limit) break;
         const pr = frame.project(p.lon, p.lat, 0);
@@ -75,6 +89,7 @@ export class BuiltinOverlay {
         ctx.stroke();
         placedPlaces++;
       }
+      this.cityLabelsPlaced = placedPlaces;
     }
 
     // --- Sommets
@@ -141,6 +156,58 @@ export class BuiltinOverlay {
       }
     }
 
+    // --- Noms de routes et de rues : progressifs selon le zoom, placés seulement sans chevauchement.
+    this.roadLabelsPlaced = 0;
+    this.roadLabelsSample = [];
+    if (state.roadNames && vec && z >= 10) {
+      const dist = frame.pose.distance;
+      const tierOf = (cls: string): number => (cls === 'secondary' ? 1 : cls === 'tertiary' ? 2 : 0);
+      // z10 : grands axes seulement. z11 : secondaires puis tertiaires en se rapprochant.
+      const maxTier = z <= 10 ? 0 : dist > 135 ? 0 : dist > 70 ? 1 : 2;
+      const limit = z <= 10 ? 12 : maxTier === 0 ? 16 : maxTier === 1 ? 24 : 32;
+      const candidates: RoadName[] = [];
+      for (const r of vec.meta.roadLabels ?? []) if (tierOf(r.cls) <= maxTier) candidates.push(r);
+      if (z >= 11) {
+        for (const r of this.getStreetLabels()) if (tierOf(r.cls) <= maxTier) candidates.push(r);
+      }
+      // À zoom rapproché, on privilégie les rues locales (tertiaires/secondaires) puis les grands axes,
+      // comme Google Maps : les autoroutes sont déjà bien visibles en orange.
+      const PRIORITY: Record<string, number> = { tertiary: 0, secondary: 1, primary: 2, trunk: 3, motorway: 4 };
+      candidates.sort((a, b) => (PRIORITY[a.cls] ?? 5) - (PRIORITY[b.cls] ?? 5));
+      const cam = frame.camera.get();
+      const reachKm = frame.pose.distance * 2.4 + 25;
+      const leftBound = w > 900 ? 358 : 24, rightBound = w - 84, topBound = 78, bottomBound = h - 64;
+      const nameCount = new Map<string, number>();
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      for (const r of candidates) {
+        if (this.roadLabelsPlaced >= limit) break;
+        const tier = tierOf(r.cls);
+        // Pré-filtre rapide autour de la cible : inutile de projeter les 23 000 libellés de rues.
+        const dx = (r.lon - cam.lon) * frame.domain.kLon, dy = (r.lat - cam.lat) * frame.domain.kLat;
+        if (Math.abs(dx) > reachKm || Math.abs(dy) > reachKm) continue;
+        const seen = nameCount.get(r.name) ?? 0;
+        if (seen >= 1) continue;
+        const pr = frame.project(r.lon, r.lat, 0);
+        if (!pr.visible || pr.x < leftBound || pr.x > rightBound || pr.y < topBound || pr.y > bottomBound) continue;
+        const size = tier === 0 ? 10.2 : tier === 2 ? 9.6 : 10;
+        ctx.font = `${tier === 0 ? 650 : 600} ${size}px ${FONT_STACK}`;
+        const tw = ctx.measureText(r.name).width;
+        if (tw > 190) continue;
+        if (!reserve(pr.x, pr.y, tw + 4, size + 1, 'center')) continue;
+        ctx.lineWidth = 2.9;
+        ctx.strokeStyle = 'rgba(8, 14, 20, 0.82)';
+        ctx.strokeText(r.name, pr.x - tw / 2, pr.y);
+        ctx.fillStyle = tier === 0 ? '#ffd7a3' : tier === 1 ? '#e3f0f9' : '#f4f8fb';
+        ctx.fillText(r.name, pr.x - tw / 2, pr.y);
+        nameCount.set(r.name, seen + 1);
+        this.roadLabelsPlaced++;
+        if (this.roadLabelsSample.length < 8) this.roadLabelsSample.push(r.name);
+      }
+      ctx.textAlign = 'left';
+    }
+
     // --- Curseur d'altitude
     if (this.probe && this.probeScreen) {
       const { x, y } = this.probeScreen;
@@ -163,35 +230,6 @@ export class BuiltinOverlay {
       ctx.moveTo(x, y - 12); ctx.lineTo(x, y - 7.5);
       ctx.moveTo(x, y + 7.5); ctx.lineTo(x, y + 12);
       ctx.stroke();
-      ctx.restore();
-    }
-
-    // --- Boussole
-    {
-      const cx = w - 42, cy = 112, r = 21;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(8, 16, 24, 0.52)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.translate(cx, cy);
-      ctx.rotate((-frame.pose.yaw * Math.PI) / 180);
-      ctx.beginPath();
-      ctx.moveTo(0, -r + 5);
-      ctx.lineTo(5, 3);
-      ctx.lineTo(0, 0);
-      ctx.lineTo(-5, 3);
-      ctx.closePath();
-      ctx.fillStyle = '#ff9d3c';
-      ctx.fill();
-      ctx.font = `700 9.5px ${FONT_STACK}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText('N', 0, -r - 8);
       ctx.restore();
     }
 

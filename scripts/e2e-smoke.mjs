@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Test de fumée e2e : lance le serveur de production, pilote Chrome et vérifie le parcours complet.
-// Prérequis : « npm run build » et « npm run data:build ». Chrome/Chromium doit être installé.
+// Prérequis : « npm run build » et « npm run data:build » (données locales présentes). Chrome/Chromium installé.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,7 +33,6 @@ async function waitForServer(url, timeoutMs = 15000) {
   }
   throw new Error('Serveur e2e injoignable');
 }
-const text = (s) => (s || '').replace(/\s+/g, ' ').trim();
 
 try {
   if (!process.env.HYPERMAP_URL) {
@@ -62,17 +61,20 @@ try {
     return {
       gpu: hm.renderer.gpuName, glOk: hm.renderer.gl instanceof WebGL2RenderingContext, glError: hm.renderer.gl.getError(),
       canvas: [c.width, c.height], css: [hm.renderer.cssWidth, hm.renderer.cssHeight],
-      plugins: hm.host.infos.map((p) => `${p.id}:${p.status}`), overlays: hm.host.overlay?.ids?.() ?? hm.renderer.overlay.ids(),
+      plugins: hm.host.infos.map((p) => `${p.id}:${p.status}`), overlays: hm.renderer.overlay.ids(),
       groups: [...document.querySelectorAll('.ctrl-group')].map((g) => g.dataset.plugin),
       controls: hm.host.controls.length, dem: [hm.manifest.dem.width, hm.manifest.dem.height], water: !!hm.manifest.water, basins: !!hm.manifest.basins,
+      exag: hm.store.get('exaggeration'), exagLabel: document.getElementById('exag-value').textContent,
+      streets: hm.manifest.streets?.count ?? 0, streetLabels: hm.renderer.streetLabels.length,
       hud: document.getElementById('hud-left').textContent.replace(/\s+/g, ' ').trim(),
       patches: hm.renderer.terrain.patchCount, zoom: hm.renderer.activeVectorZoom,
     };
   });
   check('WebGL2 matériel actif', boot.glOk && boot.glError === 0 && /NVIDIA|AMD|Intel|Apple|Mesa|ANGLE/i.test(boot.gpu), boot.gpu);
-  check('MNT 8192×4096 + eau + bassins chargés', boot.dem[0] === 8192 && boot.dem[1] === 4096 && boot.water && boot.basins);
+  check('MNT 8192×4096 + eau + bassins + rues chargés', boot.dem[0] === 8192 && boot.dem[1] === 4096 && boot.water && boot.basins && boot.streets > 1000 && boot.streetLabels === boot.streets, `${boot.streets} noms de rues`);
+  check('Exagération par défaut = 6×', boot.exag === 6 && boot.exagLabel.includes('6'), `valeur ${boot.exag}, affichage ${boot.exagLabel}`);
   check('8 plugins chargés (5 intégrés + 3 externes)', boot.plugins.length === 8 && boot.plugins.every((p) => p.endsWith(':loaded')), boot.plugins.join(', '));
-  check('Contrôles générés par les plugins', boot.groups.length === 7 && boot.controls >= 18, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
+  check('Contrôles générés par les plugins', boot.groups.length === 7 && boot.controls >= 19, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap'), boot.overlays.join(', '));
   check('Scène rendue (patches + triangles)', boot.patches > 50 && /M triangles/.test(boot.hud), boot.hud);
 
@@ -96,29 +98,56 @@ try {
   check('Sonde d’altitude au survol', probe.p && Number.isFinite(probe.p.heightMeters) && probe.p.heightMeters > -100 && probe.hud.includes('Bassin'), probe.hud);
   check('Bassin versant identifié sous le curseur', probe.p && probe.p.basinId != null, `HYBAS ${probe.p?.basinId} — ${probe.p?.basinName ?? 'sans nom'}`);
 
-  // Orbite, zoom, pan.
+  // Contrôles souris façon Google Maps : clic gauche = déplacer, clic droit = pivoter/incliner, molette = zoom vers le curseur.
   const camState = () => page.evaluate(() => { const s = window.hypermap.renderer.camera.getState(); return { lon: s.lon, lat: s.lat, dist: s.distance, yaw: s.yaw, pitch: s.pitch }; });
   const cam0 = await camState();
-  await page.mouse.move(950, 500); await page.mouse.down(); await page.mouse.move(1100, 430, { steps: 8 }); await page.mouse.up();
+  await page.mouse.move(950, 500); await page.mouse.down(); await page.mouse.move(1100, 560, { steps: 8 }); await page.mouse.up();
   await page.waitForTimeout(700);
   const cam1 = await camState();
-  check('Rotation au glisser (orbite)', Math.abs(cam1.yaw - cam0.yaw) > 5 && Math.abs(cam1.pitch - cam0.pitch) > 2, `yaw ${cam0.yaw.toFixed(1)}→${cam1.yaw.toFixed(1)}, pitch ${cam0.pitch.toFixed(1)}→${cam1.pitch.toFixed(1)}`);
-  for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -280); await page.waitForTimeout(110); }
-  await page.waitForTimeout(3200);
+  check('Clic gauche + glisser : déplacement de la carte', Math.hypot(cam1.lon - cam0.lon, cam1.lat - cam0.lat) > 0.03 && Math.abs(cam1.yaw - cam0.yaw) < 0.01 && Math.abs(cam1.pitch - cam0.pitch) < 0.01, `Δ ${Math.hypot(cam1.lon - cam0.lon, cam1.lat - cam0.lat).toFixed(3)}°, orientation inchangée`);
+  await page.mouse.move(950, 500); await page.mouse.down({ button: 'right' }); await page.mouse.move(1080, 440, { steps: 8 }); await page.mouse.up({ button: 'right' });
+  await page.waitForTimeout(700);
   const cam2 = await camState();
-  check('Zoom molette + bascule vers le pack vectoriel z11', cam2.dist < cam1.dist * 0.3, `distance ${cam1.dist.toFixed(0)}→${cam2.dist.toFixed(0)} km`);
-  await page.mouse.move(1000, 500); await page.mouse.down({ button: 'right' }); await page.mouse.move(860, 560, { steps: 8 }); await page.mouse.up({ button: 'right' });
-  await page.waitForTimeout(600);
-  const cam3 = await camState();
-  check('Déplacement au clic droit', Math.hypot(cam3.lon - cam2.lon, cam3.lat - cam2.lat) > 0.02, `Δ ${(Math.hypot(cam3.lon - cam2.lon, cam3.lat - cam2.lat)).toFixed(3)}°`);
+  check('Clic droit + glisser : orbite / inclinaison', Math.abs(cam2.yaw - cam1.yaw) > 5 && Math.abs(cam2.pitch - cam1.pitch) > 2 && Math.hypot(cam2.lon - cam1.lon, cam2.lat - cam1.lat) < 0.01, `yaw ${cam1.yaw.toFixed(1)}→${cam2.yaw.toFixed(1)}, pitch ${cam1.pitch.toFixed(1)}→${cam2.pitch.toFixed(1)}`);
+  await page.mouse.move(1000, 500);
+  for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -280); await page.waitForTimeout(110); }
+  await page.waitForFunction(() => window.hypermap.renderer.activeVectorZoom === 11, null, { timeout: 20000 }).catch(() => {});
+  await page.waitForTimeout(1400);
+  const zoomInfo = await page.evaluate(() => { const hm = window.hypermap; const s = hm.renderer.camera.getState(); const o = hm.renderer.builtinOverlay; return { dist: s.distance, zoom: hm.renderer.activeVectorZoom, cities: o.cityLabelsPlaced, roads: o.roadLabelsPlaced, sample: o.roadLabelsSample }; });
+  check('Molette : zoom vers le curseur + pack vectoriel z11', zoomInfo.dist < cam2.dist * 0.3 && zoomInfo.zoom === 11, `distance ${cam2.dist.toFixed(0)}→${zoomInfo.dist.toFixed(0)} km, pack z${zoomInfo.zoom}`);
+  check('Noms de villes et de rues ajoutés au zoom, sans chevauchement', zoomInfo.cities > 0 && zoomInfo.roads > 0, `${zoomInfo.cities} villes, ${zoomInfo.roads} rues : ${zoomInfo.sample.slice(0, 5).join(', ')}`);
+  // Option désactivable : « Noms de rues » dans le groupe Repères.
+  const roadToggle = page.locator('[data-control="places/roadNames"] .ctrl-toggle');
+  await roadToggle.click(); await page.waitForTimeout(450);
+  const roadsOff = await page.evaluate(() => ({ state: window.hypermap.store.get('roadNames'), placed: window.hypermap.renderer.builtinOverlay.roadLabelsPlaced, cities: window.hypermap.renderer.builtinOverlay.cityLabelsPlaced }));
+  await roadToggle.click(); await page.waitForTimeout(450);
+  const roadsOn = await page.evaluate(() => ({ state: window.hypermap.store.get('roadNames'), placed: window.hypermap.renderer.builtinOverlay.roadLabelsPlaced }));
+  check('Option « Noms de rues » désactivable et réactivable', roadsOff.state === false && roadsOff.placed === 0 && roadsOff.cities > 0 && roadsOn.state === true && roadsOn.placed > 0, `désactivé : ${roadsOff.placed} rue(s), ${roadsOff.cities} ville(s) ; réactivé : ${roadsOn.placed} rue(s)`);
 
   // Préréglage Gaspésie.
   await page.locator('.preset-btn', { hasText: 'Gaspésie' }).click();
-  await page.waitForFunction(() => window.hypermap.renderer.activeVectorZoom === 11, null, { timeout: 20000 }).catch(() => {});
-  await page.waitForTimeout(1600);
+  await page.waitForTimeout(1700);
   const gasp = await page.evaluate(() => ({ cam: window.hypermap.renderer.camera.getState(), zoom: window.hypermap.renderer.activeVectorZoom, fps: document.getElementById('stat-fps').textContent, glError: window.hypermap.renderer.gl.getError(), zoomVisible: !!document.querySelector('.preset-btn.active')?.textContent.includes('Gaspésie') }));
-  check('Préréglage Gaspésie appliqué', Math.abs(gasp.cam.lon + 66.5) < 0.2 && gasp.cam.distance < 300 && gasp.zoom === 11, `lon ${gasp.cam.lon.toFixed(2)}, zoom ${gasp.zoom}, ${gasp.fps}`);
+  check('Préréglage Gaspésie appliqué', Math.abs(gasp.cam.lon + 66.5) < 0.2 && gasp.cam.distance < 300 && gasp.zoom === 11 && gasp.zoomVisible, `lon ${gasp.cam.lon.toFixed(2)}, zoom ${gasp.zoom}, ${gasp.fps}`);
   check('Aucune erreur GL', gasp.glError === 0);
+
+  // Contrôles de carte façon Google Maps 3D : boussole, zoom +/−, bascule 2D/3D.
+  await page.locator('#mc-north').click();
+  await page.waitForTimeout(1300);
+  const north = await page.evaluate(() => { const s = window.hypermap.renderer.camera.getState(); return { yaw: Math.abs(((s.yaw + 180) % 360 + 360) % 360 - 180), bearing: document.getElementById('mc-north-arrow').style.getPropertyValue('--bearing') }; });
+  check('Boussole : retour au nord', north.yaw < 1.5 && Math.abs(parseFloat(north.bearing)) < 2, `yaw ${north.yaw.toFixed(2)}°, repère ${north.bearing}`);
+  const distBeforeButtons = await page.evaluate(() => window.hypermap.renderer.camera.desired.distance);
+  await page.locator('#mc-zoom-in').click(); await page.waitForTimeout(150);
+  const distIn = await page.evaluate(() => window.hypermap.renderer.camera.desired.distance);
+  await page.locator('#mc-zoom-out').click(); await page.waitForTimeout(150);
+  const distOut = await page.evaluate(() => window.hypermap.renderer.camera.desired.distance);
+  check('Boutons + / − : zoom avant et arrière', distIn < distBeforeButtons * 0.8 && Math.abs(distOut - distBeforeButtons) < 1, `${distBeforeButtons.toFixed(0)} → ${distIn.toFixed(0)} → ${distOut.toFixed(0)} km`);
+  const tiltBefore = await page.locator('#mc-tilt').textContent();
+  await page.locator('#mc-tilt').click(); await page.waitForTimeout(1800);
+  const tilt2D = await page.evaluate(() => ({ pitch: window.hypermap.renderer.camera.current.pitch, text: document.getElementById('mc-tilt').textContent }));
+  await page.locator('#mc-tilt').click(); await page.waitForTimeout(1900);
+  const tilt3D = await page.evaluate(() => ({ pitch: window.hypermap.renderer.camera.current.pitch, text: document.getElementById('mc-tilt').textContent }));
+  check('Bascule 2D / 3D', tiltBefore.trim() === '2D' && tilt2D.pitch > 88 && tilt2D.text === '3D' && tilt3D.pitch < 45 && tilt3D.pitch > 20 && tilt3D.text === '2D', `3D → 2D (pitch ${tilt2D.pitch.toFixed(1)}°) → 3D (pitch ${tilt3D.pitch.toFixed(1)}°)`);
 
   // Clavier : vue de dessus, aide, rotation auto.
   await page.locator('#gl').focus();

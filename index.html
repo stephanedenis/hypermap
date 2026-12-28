@@ -17,13 +17,20 @@
           <div id="presets" class="chips" role="group" aria-label="Points de vue"></div>
           <div class="top-actions">
             <button id="btn-rotate" class="icon-btn" title="Rotation automatique (Espace)" aria-pressed="false">⟳</button>
-            <button id="btn-top" class="icon-btn" title="Vue de dessus (T)">▣</button>
             <button id="btn-reset" class="icon-btn" title="Vue initiale (0)">⌂</button>
             <button id="btn-shot" class="icon-btn" title="Capture PNG">◉</button>
             <button id="btn-full" class="icon-btn" title="Plein écran (F)">⛶</button>
             <button id="btn-help" class="icon-btn" title="Aide et raccourcis (H)">?</button>
           </div>
         </header>
+
+        <div id="map-controls" role="group" aria-label="Contrôles de navigation de la carte">
+          <button id="mc-zoom-in" class="mc-btn" title="Zoom avant" aria-label="Zoom avant">+</button>
+          <button id="mc-zoom-out" class="mc-btn" title="Zoom arrière" aria-label="Zoom arrière">−</button>
+          <span class="mc-sep" aria-hidden="true"></span>
+          <button id="mc-tilt" class="mc-btn mc-text" title="Passer en vue 2D (dessus)" aria-pressed="false">2D</button>
+          <button id="mc-north" class="mc-btn mc-compass" title="Revenir au nord" aria-label="Revenir au nord"><svg id="mc-north-arrow" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 2 18 20 12 16.4 6 20Z" fill="#ff9d3c"/><path d="M12 2v14.4L6 20Z" fill="#ffd9ae"/></svg></button>
+        </div>
 
         <aside id="sidebar">
           <div class="brand">
@@ -39,12 +46,12 @@
           <section class="panel relief-panel">
             <div class="panel-head">
               <span class="eyebrow">Exagération du relief</span>
-              <output id="exag-value" for="exag-range">12×</output>
+              <output id="exag-value" for="exag-range">6×</output>
             </div>
-            <input id="exag-range" type="range" min="1" max="80" step="0.5" value="12" aria-label="Exagération du relief" />
+            <input id="exag-range" type="range" min="1" max="80" step="0.5" value="6" aria-label="Exagération du relief" />
             <div class="range-scale"><span>1×</span><span>20×</span><span>40×</span><span>80×</span></div>
             <div class="quick-row" id="exag-presets">
-              <button data-exag="1">1×</button><button data-exag="3">3×</button><button data-exag="12">12×</button><button data-exag="25">25×</button><button data-exag="45">45×</button><button data-exag="75">75×</button>
+              <button data-exag="1">1×</button><button data-exag="3">3×</button><button data-exag="6">6×</button><button data-exag="12">12×</button><button data-exag="25">25×</button><button data-exag="45">45×</button>
             </div>
           </section>
 
@@ -67,9 +74,10 @@
             <button class="modal-close" id="help-close" aria-label="Fermer">×</button>
             <h2 id="help-title">Naviguer dans le relief</h2>
             <div class="help-grid">
-              <div><kbd>Clic gauche</kbd> + glisser</div><div>Pivoter / incliner la caméra</div>
-              <div><kbd>Clic droit</kbd> ou <kbd>Maj</kbd> + glisser</div><div>Déplacer la carte</div>
-              <div><kbd>Molette</kbd></div><div>Zoomer vers le point visé</div>
+              <div><kbd>Clic gauche</kbd> + glisser</div><div>Déplacer la carte</div>
+              <div><kbd>Clic droit</kbd> ou bouton du milieu + glisser</div><div>Pivoter / incliner la caméra</div>
+              <div><kbd>Molette</kbd></div><div>Zoomer vers le curseur</div>
+              <div><kbd>+</kbd> / <kbd>−</kbd> à l'écran</div><div>Zoom avant / arrière ; <kbd>2D</kbd>/<kbd>3D</kbd> bascule l'inclinaison</div>
               <div><kbd>Double-clic</kbd></div><div>Voler vers le lieu cliqué</div>
               <div><kbd>W A S D</kbd> / flèches</div><div>Déplacer la cible</div>
               <div><kbd>Q</kbd> / <kbd>E</kbd></div><div>Pivoter par pas de 15°</div>
@@ -79,6 +87,7 @@
               <div><kbd>T</kbd> / <kbd>0</kbd></div><div>Vue de dessus / vue initiale</div>
               <div><kbd>Espace</kbd></div><div>Rotation automatique</div>
               <div><kbd>H</kbd> / <kbd>F</kbd></div><div>Aide / plein écran</div>
+              <div><kbd>Boussole</kbd> à l'écran</div><div>Revenir au nord</div>
             </div>
             <p class="help-note">Les plugins externes ajoutent leurs propres contrôles dans la barre latérale. Les données sont servies localement depuis <code>data/</code> ; aucune requête réseau n'est nécessaire à l'exécution.</p>
           </div>

@@ -13,6 +13,7 @@ export interface Manifest {
   dem: { width: number; height: number; heightUrl: string; normalUrl: string; heightBytes: number; normalBytes: number; minMeters: number; maxMeters: number; meanMeters: number; stdMeters: number; source: string; sourceZoom: number };
   imagery: { url: string; width: number; height: number; attribution: string; bytes: number } | null;
   water: { maskUrl: string; width: number; height: number; zoom: number; bytes: number; polygonCount: number } | null;
+  streets: { url: string; bytes: number; count: number; sourceZoom: number; labelZoom: number; classes: string[] } | null;
   vectors: { url: string; attribution: string; zooms: VectorZoomSummary[] };
   basins: { url: string; metaUrl: string; textureUrl: string; bytes: number; level: number; attribution: string; basinCount: number; labelCount: number } | null;
   camera: CameraConfig;
@@ -33,6 +34,7 @@ export interface AppState {
   basinLabels: boolean;
   places: boolean;
   peaks: boolean;
+  roadNames: boolean;
   sunAzimuth: number;
   sunElevation: number;
   autoRotate: boolean;
@@ -41,7 +43,7 @@ export interface AppState {
 }
 
 export const DEFAULT_STATE: AppState = {
-  exaggeration: 12,
+  exaggeration: 6,
   hypsometric: true,
   imagery: true,
   contours: true,
@@ -54,6 +56,7 @@ export const DEFAULT_STATE: AppState = {
   basinLabels: true,
   places: true,
   peaks: true,
+  roadNames: true,
   sunAzimuth: 315,
   sunElevation: 38,
   autoRotate: false,
@@ -65,13 +68,14 @@ export interface ProbeInfo {
 }
 export interface Place { name: string; lon: number; lat: number; u: number; v: number; rank: number; cls: string; capital: number }
 export interface Peak { name: string; ele: number; lon: number; lat: number; u: number; v: number; rank: number; cls: string }
+export interface RoadName { name: string; lon: number; lat: number; u?: number; v?: number; cls: string }
 export interface LineRange {
   id: string; layer: 'river' | 'road' | 'boundary'; style: string; pass: string; order: number; color: string; alpha: number; widthKm: number; start: number; count: number; dash?: [number, number];
 }
 export interface VectorPackMeta {
   kind: 'vectors'; zoom: number; attribution?: string;
   lines: { vertices: string; stride: number; vertexCount: number; ranges: LineRange[] };
-  places: Place[]; peaks: Peak[]; stats: Record<string, number>;
+  places: Place[]; peaks: Peak[]; roadLabels?: RoadName[]; stats: Record<string, number>;
   sections: Record<string, { offset: number; length: number; count: number; type: string; itemSize: number }>;
 }
 export interface BasinLabel { name: string; hybasId: number; u: number; v: number; areaKm2: number; color: string }
