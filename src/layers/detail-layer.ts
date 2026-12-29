@@ -11,7 +11,7 @@ import earcut from 'earcut';
 export interface DetailDomain { west: number; south: number; east: number; north: number; kLon: number; kLat: number; widthKm: number; heightKm: number }
 export interface DetailLabel { name: string; lon: number; lat: number; cls: string; kind: 'road' | 'water' }
 export interface DetailRequest { zoom: number | null; fetchBBox: [number, number, number, number] | null; requiredBBox: [number, number, number, number] | null }
-export interface DetailStatus { active: boolean; loading: boolean; error: string | null; zoom: number | null; roadLines: number; railLines: number; pathLines: number; waterwayLines: number; waterPolygons: number; buildings: number; labels: number; rect: [number, number, number, number] | null }
+export interface DetailStatus { active: boolean; loading: boolean; error: string | null; zoom: number | null; roadLines: number; railLines: number; pathLines: number; waterwayLines: number; waterPolygons: number; buildings: number; maxBuildingEdgeKm: number; labels: number; rect: [number, number, number, number] | null }
 
 const ROAD_STYLES: Record<string, { order: number; widthKm: number; casingKm: number; fill: string; casing: string }> = {
   motorway: { order: 0, widthKm: 0.08, casingKm: 0.02, fill: '#ff9d3c', casing: '#2a1a0c' },
@@ -210,6 +210,7 @@ export class DetailLayer {
   private buildingVbo: WebGLBuffer | null = null;
   private buildingCount = 0;
   private buildingTotal = 0;
+  private buildingMaxEdgeKm = 0;
   private ranges: Range[] = [];
   private active = false;
   private loading = false;
@@ -364,11 +365,33 @@ export class DetailLayer {
       }
     }
     // Bâtiments 3D : murs extrudés + toiture, hauteur `render_height` OpenMapTiles (z13+).
+    // Un même élément `building` peut contenir plusieurs anneaux disjoints (complexe, campus) :
+    // on regroupable chaque anneau extérieur avec ses seuls trous contenus, sinon earcut reliait
+    // des anneaux distants et produisait des toits/toiles étirés à travers la ville.
     const buildingVerts: number[] = [];
     let buildingTotal = 0;
+    let buildingMaxEdgeKm = 0;
     const rawBuildings = zoom >= 13 && Array.isArray(data.buildings) ? data.buildings : [];
     const MAX_BUILDINGS = 12000;
     const MAX_BUILDING_VERTS = 520000;
+    const ringAbsArea = (km: number[]): number => {
+      let a = 0; const n = km.length / 2;
+      for (let i = 0; i < n; i++) { const j = (i + 1) % n; a += km[i * 2] * km[j * 2 + 1] - km[j * 2] * km[i * 2 + 1]; }
+      return Math.abs(a) / 2;
+    };
+    const pointInRing = (x: number, y: number, ring: number[]): boolean => {
+      let inside = false; const n = ring.length / 2;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const xi = ring[i * 2], yi = ring[i * 2 + 1], xj = ring[j * 2], yj = ring[j * 2 + 1];
+        if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)) inside = !inside;
+      }
+      return inside;
+    };
+    const ringBounds = (km: number[]) => {
+      let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+      for (let i = 0; i < km.length; i += 2) { if (km[i] < w) w = km[i]; if (km[i] > e) e = km[i]; if (km[i + 1] < s) s = km[i + 1]; if (km[i + 1] > n) n = km[i + 1]; }
+      return [w, s, e, n] as [number, number, number, number];
+    };
     for (const b of rawBuildings) {
       if (buildingTotal >= MAX_BUILDINGS || buildingVerts.length / 7 > MAX_BUILDING_VERTS) break;
       if (!b || !Array.isArray(b.rings) || !b.rings.length || b.rings.length > 24) continue;
@@ -378,56 +401,74 @@ export class DetailLayer {
       if (hKm <= 0) continue;
       const mhKm = Math.min(hKm, Math.max(0, Number(b.mh) || 0)) / 1000;
       const d = this.domain;
-      // teinte déterministe par bâtiment (gris/beige)
-      const r0 = b.rings[0];
-      const lon0 = r0[0], lat0 = r0[1];
-      const tint = Math.abs(Math.sin(lon0 * 12.9898 + lat0 * 78.233) * 43758.5453) % 1;
-      let added = false;
-      const ringCoordsKm: number[][] = [];
+      const kmRings: { km: number[]; area: number; bbox: [number, number, number, number] }[] = [];
       for (const flat of b.rings) {
         if (!Array.isArray(flat) || flat.length < 6) continue;
         let n = Math.floor(flat.length / 2);
         if (n > 1 && flat[0] === flat[(n - 1) * 2] && flat[1] === flat[(n - 1) * 2 + 1]) n--;
         if (n < 3) continue;
-        const km: number[] = [];
-        // sécurité supplémentaire : plafonne chaque contour à ~120 sommets
+        // plafonne chaque contour à ~110 sommets
         const step = n > 120 ? Math.ceil(n / 110) : 1;
-        const kept: number[] = [];
-        for (let i = 0; i < n; i += step) { kept.push(km.length, 0); km.push((flat[i * 2] - d.west) * d.kLon, (flat[i * 2 + 1] - d.south) * d.kLat); }
-        const kn = kept.length;
-        if (kn < 3) continue;
-        ringCoordsKm.push(km);
-        // murs : un quad (2 triangles) par arête, double face (normale horizontal)
-        for (let i = 0; i < kn; i++) {
-          const ax = km[i * 2], ay = km[i * 2 + 1];
-          const bx = km[((i + 1) % kn) * 2], by = km[((i + 1) % kn) * 2 + 1];
-          const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
-          if (len < 1e-5) continue;
-          const nx = -dy / len, ny = dx / len;
-          const au = ax / d.widthKm, av = ay / d.heightKm, bu = bx / d.widthKm, bv = by / d.heightKm;
-          const pushB = (u: number, v: number, h: number) => buildingVerts.push(u, v, nx, ny, 0, h, tint);
-          pushB(au, av, mhKm); pushB(bu, bv, mhKm); pushB(bu, bv, hKm);
-          pushB(au, av, mhKm); pushB(bu, bv, hKm); pushB(au, av, hKm);
-          added = true;
+        const km: number[] = [];
+        for (let i = 0; i < n; i += step) km.push((flat[i * 2] - d.west) * d.kLon, (flat[i * 2 + 1] - d.south) * d.kLat);
+        if (km.length < 6) continue;
+        kmRings.push({ km, area: ringAbsArea(km), bbox: ringBounds(km) });
+      }
+      if (!kmRings.length) continue;
+      // Les anneaux les plus grands d'abord ; un anneau contenu dans un autre devient son trou.
+      kmRings.sort((a, b2) => b2.area - a.area);
+      const outers: { km: number[]; holes: number[][]; bbox: [number, number, number, number]; area: number }[] = [];
+      for (const ring of kmRings) {
+        const px = ring.km[0], py = ring.km[1];
+        let parent: typeof outers[number] | null = null;
+        for (const outer of outers) { // outers triés du plus grand au plus petit : le dernier contenant est le plus serré
+          const bb = outer.bbox;
+          if (px < bb[0] || px > bb[2] || py < bb[1] || py > bb[3]) continue;
+          if (pointInRing(px, py, outer.km)) parent = outer;
         }
+        if (parent) parent.holes.push(ring.km);
+        else outers.push({ km: ring.km, holes: [], bbox: ring.bbox, area: ring.area });
       }
-      if (!ringCoordsKm.length) continue;
-      // toiture : triangulation du contour extérieur (et trous éventuels)
-      const outer = ringCoordsKm[0];
-      const holes: number[] = [];
-      const flatKm: number[] = [...outer];
-      for (let k = 1; k < ringCoordsKm.length; k++) {
-        holes.push(flatKm.length / 2);
-        flatKm.push(...ringCoordsKm[k]);
+      for (const poly of outers) {
+        if (buildingTotal >= MAX_BUILDINGS || buildingVerts.length / 7 > MAX_BUILDING_VERTS) break;
+        const spanKm = Math.max(poly.bbox[2] - poly.bbox[0], poly.bbox[3] - poly.bbox[1]);
+        if (spanKm > 0.6) continue; // anneau aberrant (> 600 m) ignoré
+        const tint = Math.abs(Math.sin(poly.km[0] * 12.9898 + poly.km[1] * 78.233) * 43758.5453) % 1;
+        let added = false;
+        const allRings = [poly.km, ...poly.holes];
+        for (const km of allRings) {
+          const n = km.length / 2;
+          for (let i = 0; i < n; i++) {
+            const ax = km[i * 2], ay = km[i * 2 + 1];
+            const bx = km[((i + 1) % n) * 2], by = km[((i + 1) % n) * 2 + 1];
+            const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+            if (len < 1e-5) continue;
+            const nx = -dy / len, ny = dx / len;
+            const au = ax / d.widthKm, av = ay / d.heightKm, bu = bx / d.widthKm, bv = by / d.heightKm;
+            const pushB = (u: number, v: number, h: number) => buildingVerts.push(u, v, nx, ny, 0, h, tint);
+            pushB(au, av, mhKm); pushB(bu, bv, mhKm); pushB(bu, bv, hKm);
+            pushB(au, av, mhKm); pushB(bu, bv, hKm); pushB(au, av, hKm);
+            added = true;
+          }
+        }
+        const flatKm: number[] = [...poly.km];
+        const holes: number[] = [];
+        for (const hole of poly.holes) { holes.push(flatKm.length / 2); flatKm.push(...hole); }
+        const tri = earcut(flatKm, holes, 2);
+        for (let t = 0; t < tri.length; t++) {
+          const idx = tri[t];
+          buildingVerts.push(flatKm[idx * 2] / d.widthKm, flatKm[idx * 2 + 1] / d.heightKm, 0, 0, 1, hKm, tint);
+        }
+        // Métrique de non-régression : une toiture ne doit jamais relier des anneaux distants.
+        for (let t = 0; t + 2 < tri.length; t += 3) {
+          for (let k = 0; k < 3; k++) {
+            const a = tri[t + k], b2 = tri[t + ((k + 1) % 3)];
+            const edge = Math.hypot(flatKm[a * 2] - flatKm[b2 * 2], flatKm[a * 2 + 1] - flatKm[b2 * 2 + 1]);
+            if (edge > buildingMaxEdgeKm) buildingMaxEdgeKm = edge;
+          }
+        }
+        if (added || tri.length) buildingTotal++;
       }
-      const tri = earcut(flatKm, holes, 2);
-      for (let t = 0; t < tri.length; t++) {
-        const idx = tri[t];
-        const x = flatKm[idx * 2], y = flatKm[idx * 2 + 1];
-        buildingVerts.push(x / d.widthKm, y / d.heightKm, 0, 0, 1, hKm, tint);
-      }
-      if (added || tri.length) { buildingTotal++; added = true; }
-      if (!added) continue;
     }
 
     // Polygones d'eau détaillés (lacs, rivières, bassins) triangulés avec earcut.
@@ -459,6 +500,7 @@ export class DetailLayer {
     this.disposeBuffers();
     this.buildingCount = buildingVerts.length / 7;
     this.buildingTotal = buildingTotal;
+    this.buildingMaxEdgeKm = buildingMaxEdgeKm;
     if (this.buildingCount > 0) {
       this.buildingVao = gl.createVertexArray()!;
       gl.bindVertexArray(this.buildingVao);
@@ -516,6 +558,7 @@ export class DetailLayer {
     if (this.buildingVbo) { gl.deleteBuffer(this.buildingVbo); this.buildingVbo = null; }
     this.buildingCount = 0;
     this.buildingTotal = 0;
+    this.buildingMaxEdgeKm = 0;
   }
 
   draw(pose: CameraPose, state: AppState, env: RenderEnv): void {
@@ -594,7 +637,7 @@ export class DetailLayer {
   }
 
   status(): DetailStatus {
-    return { active: this.active, loading: this.loading, error: this.error, zoom: this.loadedZoom, roadLines: this.roadLines, railLines: this.railLines, pathLines: this.pathLines, waterwayLines: this.waterwayLines, waterPolygons: this.waterPolygons, buildings: this.buildingTotal, labels: this.labelList.length, rect: this.loadedBBox };
+    return { active: this.active, loading: this.loading, error: this.error, zoom: this.loadedZoom, roadLines: this.roadLines, railLines: this.railLines, pathLines: this.pathLines, waterwayLines: this.waterwayLines, waterPolygons: this.waterPolygons, buildings: this.buildingTotal, maxBuildingEdgeKm: Math.round(this.buildingMaxEdgeKm * 1000) / 1000, labels: this.labelList.length, rect: this.loadedBBox };
   }
 
   dispose(): void {
