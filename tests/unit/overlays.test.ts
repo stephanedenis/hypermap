@@ -58,7 +58,7 @@ describe('Proxy des couches optionnelles Données Québec', () => {
   });
 
   it('construit les URL d’imagerie haute résolution (Esri export, WMS EOX)', () => {
-    expect(hdImageryPublic().sources).toEqual(['google', 'esri', 's2cloudless-2025', 's2cloudless-2020', 'fusion']);
+    expect(hdImageryPublic().sources).toEqual(['google', 'esri', 's2cloudless-2025', 's2cloudless-2020', 'fusion', 'fusion-summer', 'fusion-autumn', 'fusion-winter', 'fusion-spring']);
     expect(hdImageryPublic().maxDistanceKm).toBeGreaterThan(50);
     expect(Object.keys(HD_IMAGERY_SOURCES)).toHaveLength(3);
     const bbox = { west: -73.62, south: 45.49, east: -73.54, north: 45.53 };
@@ -92,5 +92,7 @@ describe('Proxy des couches optionnelles Données Québec', () => {
     expect(buildHdTileUrl('usgs', 14, 1, 1)).toBeNull();
     expect(hdImageryPublic().tileSources.fusion.maxZoom).toBe(19);
     expect(buildHdTileUrl('fusion', 18, 1, 1)).toBeNull();
+    expect(hdImageryPublic().tileSources['fusion-winter'].maxZoom).toBe(19);
+    expect(buildHdTileUrl('fusion-autumn', 18, 1, 1)).toBeNull();
   });
 });

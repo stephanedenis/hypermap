@@ -309,6 +309,253 @@ def _pct(arr: np.ndarray, q: float) -> float:
     return float(np.percentile(arr, q)) if arr.size else 0.0
 
 
+# --------------------------------------------------------------------------- inférence par contenu & homogénéisation
+def _smoothstep(a: float, b: float, x: np.ndarray) -> np.ndarray:
+    t = np.clip((x - a) / max(1e-6, b - a), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _season_noise(xx: np.ndarray, yy: np.ndarray) -> np.ndarray:
+    return 0.5 + 0.5 * np.sin(xx * 0.071 + np.sin(yy * 0.113) * 2.1) * np.cos(yy * 0.093 + np.sin(xx * 0.057) * 1.7)
+
+
+def infer_tile_metadata(rgb: np.ndarray) -> dict:
+    """Infère par le contenu des métadonnées utiles d'une tuile (sans EXIF/date) : exposition, dominante
+    chromatique, contraste, saturation, nébulosité, netteté, verdure et saison probable."""
+    small = np.asarray(Image.fromarray(rgb).resize((64, 64), Image.Resampling.BOX), dtype=np.float32) / 255.0
+    r, g, b = small[..., 0], small[..., 1], small[..., 2]
+    luma = _luma(small)
+    mr, mg, mb = float(r.mean()), float(g.mean()), float(b.mean())
+    ml = max(1e-4, float(luma.mean()))
+    p10, p50, p90 = [float(v) for v in np.percentile(luma, [10, 50, 90])]
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    sat = float(((mx - mn) / np.maximum(mx, 1e-3)).mean())
+    green = float((g - np.maximum(r, b)).mean())
+    warm = float((r - b).mean())
+    gy, gx = np.gradient(luma)
+    sharp = float(np.sqrt(gx * gx + gy * gy).mean())
+    cloud = float((((luma > 0.84) & ((mx - mn) / np.maximum(mx, 1e-3) < 0.13) & ((p90 - p10) < 0.28))).mean())
+    # Saison probable par heuristiques couleur/luminance (indicatif, pas une date réelle)
+    if ml > 0.60 and green < 0.010 and sat < 0.18:
+        season = "winter"
+    elif warm > 0.060 and green < 0.012 and ml < 0.55 and sat > 0.24:
+        season = "autumn"
+    elif green > 0.030 and ml > 0.40 and warm < 0.015:
+        season = "spring"
+    else:
+        season = "summer"
+    return {
+        "lumaMean": round(ml, 4), "lumaP10": round(p10, 4), "lumaP50": round(p50, 4), "lumaP90": round(p90, 4),
+        "contrast": round(p90 - p10, 4), "saturation": round(sat, 4), "greenness": round(green, 4),
+        "warmCast": round(warm, 4), "sharpness": round(sharp, 4), "cloudScore": round(cloud, 4),
+        "meanRgb": [round(mr, 4), round(mg, 4), round(mb, 4)],
+        "colorCast": [round(mr / ml, 3), round(mg / ml, 3), round(mb / ml, 3)],
+        "inferredSeason": season,
+        "inferredPalette": "bright-neutral" if (ml > 0.56 and sat < 0.20) else ("warm" if warm > 0.045 else "green" if green > 0.02 else "neutral"),
+        "note": "métadonnées inférées par contenu (aucune date/EXIF dans les tuiles)",
+    }
+
+
+def _homogenize_source_tiles(mosaic: np.ndarray, mask: np.ndarray, cols: int, rows: int,
+                             tile_meta: list[dict], strength: float = 1.0) -> None:
+    """Homogénéise les tuiles d'une source (photos/dates différents) vers un champ lisse luma/couleur.
+
+    Modifie `mosaic` en place et complète `tile_meta` (gains appliqués). Les gains sont bornés (0.80–1.24)
+    pour ne pas écraser un vrai gradient régional ; seules les disparités locales entre tuiles sont corrigées.
+    """
+    if cols <= 1 and rows <= 1:
+        return
+    L = np.zeros((rows, cols), np.float32)
+    R = np.zeros((rows, cols, 3), np.float32)
+    valid = np.zeros((rows, cols), bool)
+    by_meta = {}
+    for m in tile_meta:
+        ix, iy = m.get("ix"), m.get("iy")
+        if ix is None or iy is None:
+            continue
+        by_meta[(ix, iy)] = m
+        block = mosaic[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256]
+        bmask = mask[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256]
+        if float(bmask.mean()) < 0.98:
+            continue
+        s = block[::8, ::8].astype(np.float32) / 255.0
+        l = _luma(s)
+        med = max(1e-3, float(np.median(l)))
+        rgbm = s.reshape(-1, 3).mean(axis=0)
+        L[iy, ix] = np.log(med)
+        R[iy, ix] = rgbm / max(1e-4, float(rgbm.mean()))
+        valid[iy, ix] = True
+    if valid.sum() < 2:
+        return
+    medL = float(np.median(L[valid]))
+
+    def smooth_field(vals: np.ndarray, sigma: float = 1.35) -> np.ndarray:
+        w = gaussian_filter(valid.astype(np.float32), sigma, mode="nearest")
+        num = gaussian_filter(np.where(valid, vals, 0.0), sigma, mode="nearest")
+        out = num / np.maximum(w, 1e-5)
+        return np.where(w > 0.15, out, medL if vals.ndim == 2 else np.array([1.0, 1.0, 1.0], np.float32))
+
+    tL = smooth_field(L)
+    # Homogénéisation ACHROMATIQUE uniquement (gain de luminance) : appliquer des gains RVB par tuile
+    # colorait les bâtiments/forêts selon le contenu dominant de la tuile (artefacts magenta/verts).
+    for (ix, iy), m in by_meta.items():
+        if not valid[iy, ix]:
+            continue
+        lg = float(np.clip(np.exp((tL[iy, ix] - L[iy, ix]) * (0.85 * strength)), 0.90, 1.12))
+        gains = [lg, lg, lg]
+        m["homogenizeLumaGain"] = round(lg, 3)
+        if abs(lg - 1.0) < 0.004:
+            m["homogenizeGains"] = [1.0, 1.0, 1.0]
+            continue
+        block = mosaic[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256].astype(np.float32)
+        bmask = mask[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256]
+        for c in range(3):
+            block[..., c] = np.clip(block[..., c] * gains[c], 0.0, 255.0)
+        mosaic[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256] = np.where(bmask[..., None] > 0.5, block.astype(np.uint8), mosaic[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256])
+        m["homogenizeGains"] = [round(g, 3) for g in gains]
+    # Lissage léger des joints entre tuiles (3 px de chaque côté), vectorisé, uniquement si les deux tuiles sont valides.
+    hgt, wid = mosaic.shape[:2]
+    for k in range(1, cols):
+        x = k * 256
+        a = mosaic[:, x - 1, :].astype(np.float32)
+        b = mosaic[:, x, :].astype(np.float32)
+        edge_ok = (mask[:, x - 1] > 0.5) & (mask[:, x] > 0.5)
+        for d in range(1, 4):
+            w = 0.5 * (d / 4.0)
+            xa = x - d
+            if xa >= 0:
+                va = edge_ok & (mask[:, xa] > 0.5)
+                if va.any():
+                    mosaic[va, xa, :] = np.clip(mosaic[va, xa, :] * (1 - w) + b[va] * w, 0, 255).astype(np.uint8)
+            xb = x + d - 1
+            if xb < wid:
+                vb = edge_ok & (mask[:, xb] > 0.5)
+                if vb.any():
+                    mosaic[vb, xb, :] = np.clip(mosaic[vb, xb, :] * (1 - w) + a[vb] * w, 0, 255).astype(np.uint8)
+    for k in range(1, rows):
+        y = k * 256
+        a = mosaic[y - 1, :, :].astype(np.float32)
+        b = mosaic[y, :, :].astype(np.float32)
+        edge_ok = (mask[y - 1, :] > 0.5) & (mask[y, :] > 0.5)
+        for d in range(1, 4):
+            w = 0.5 * (d / 4.0)
+            ya = y - d
+            if ya >= 0:
+                va = edge_ok & (mask[ya, :] > 0.5)
+                if va.any():
+                    mosaic[ya, va, :] = np.clip(mosaic[ya, va, :] * (1 - w) + b[va] * w, 0, 255).astype(np.uint8)
+            yb = y + d - 1
+            if yb < hgt:
+                vb = edge_ok & (mask[yb, :] > 0.5)
+                if vb.any():
+                    mosaic[yb, vb, :] = np.clip(mosaic[yb, vb, :] * (1 - w) + a[vb] * w, 0, 255).astype(np.uint8)
+
+
+def seasonal_variant(rgb: np.ndarray, season: str) -> np.ndarray:
+    """Variante saisonnière déterministe d'un bitmap (mêmes palettes que le shader HyperMap) pour le stockage
+    multi-saisons. Ce n'est pas une simulation photoréaliste IA : c'est la base homogène hors-ligne."""
+    if season in ("real", "", None):
+        return rgb
+    a = rgb.astype(np.float32) / 255.0
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    luma = _luma(a)
+    green_sig = g - np.maximum(r, b)
+    veg = _smoothstep(0.012, 0.085, green_sig) * _smoothstep(0.03, 0.28, 1.0 - luma)
+    h, w = luma.shape
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    # coordonnées approx en km (résolution ~1 m/px max) pour un bruit cohérent
+    scale = 0.012
+    snow_n = _season_noise(xx * scale, yy * scale)
+    relief_n = _season_noise(xx * scale * 2.3 + 17.0, yy * scale * 2.3 + 17.0)
+    if season == "summer":
+        out = a * (1.0 + veg[..., None] * (np.array([-0.07, 0.07, -0.12], np.float32))) * 1.04
+    elif season == "autumn":
+        gold = np.stack([0.68 + 0.15 * relief_n, 0.27 + 0.32 * relief_n, 0.06 + 0.08 * relief_n], axis=-1)
+        rust = np.stack([0.55 + 0.21 * snow_n, 0.20 + 0.20 * snow_n, 0.07 + 0.04 * snow_n], axis=-1)
+        mixf = _smoothstep(0.25, 0.8, relief_n + 0.15 * snow_n)[..., None]
+        foliage = (rust * (1 - mixf) + gold * mixf) * (0.72 + 0.45 * luma)[..., None]
+        grass = a * (1 - 0.6) + a * np.array([1.12, 0.96, 0.68], np.float32) * 0.6
+        out = grass * (1 - veg[..., None] * 0.90) + foliage * (veg[..., None] * 0.90)
+        out = out * (1 - veg[..., None] * 0.12) + a * np.array([1.05, 0.85, 0.65], np.float32) * (veg[..., None] * 0.12)
+    elif season == "winter":
+        snow_col = np.array([0.87, 0.91, 0.96], np.float32) * (0.86 + 0.14 * luma)[..., None] * (0.93 + 0.07 * snow_n)[..., None]
+        bare = a * np.array([0.82, 0.88, 0.96], np.float32) * 0.28 + snow_col * (0.72 + 0.15 * snow_n)[..., None]
+        conifer = np.array([0.16, 0.23, 0.20], np.float32) * (1 - (0.25 + 0.30 * relief_n)[..., None]) + snow_col * (0.25 + 0.30 * relief_n)[..., None]
+        out = bare * (1 - veg[..., None] * 0.72) + conifer * (veg[..., None] * 0.72)
+        frozen = np.array([0.80, 0.88, 0.94], np.float32) * (0.9 + 0.1 * snow_n)[..., None]
+        # sans masque d'eau fiable hors app, on éclaircit modérément les zones très sombres/basses
+        out = out * 0.90 + frozen * 0.10
+    elif season == "spring":
+        out = a * (1 - (veg[..., None] * 0.62 + 0.08)) + (a * np.array([0.94, 1.13, 0.82], np.float32) + np.array([0.015, 0.025, 0.0], np.float32)) * (veg[..., None] * 0.62 + 0.08)
+    else:
+        return rgb
+    return np.clip(out * 255.0, 0, 255).astype(np.uint8)
+
+
+def export_tiles_repo(repo_dir: Path, fused_full: np.ndarray, x0: int, x1: int, y0: int, y1: int, z_out: int,
+                      bbox: tuple[float, float, float, float], seasons: list[str], attribution: str,
+                      license_note: str) -> dict:
+    """Écrit les tuiles fines multi-saisons dans un dépôt privé distinct (feuilles seulement).
+
+    Structure : tiles/<saison>/<z>/<x>_<y>.jpg, metadata/<z>/<x>_<y>.json, index.json.
+    Les niveaux parents ne sont PAS stockés : le serveur les reconstruit dynamiquement depuis les enfants.
+    """
+    repo_dir = Path(repo_dir)
+    if not repo_dir.is_absolute():
+        repo_dir = (ROOT / repo_dir).resolve()
+    created = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    counts = {}
+    meta_dir = repo_dir / "metadata" / str(z_out)
+    ensure_dir(meta_dir)
+    root_index_file = repo_dir / "index.json"
+    try:
+        root_index = json.loads(root_index_file.read_text(encoding="utf-8")) if root_index_file.exists() else {}
+    except Exception:  # noqa: BLE001
+        root_index = {}
+    root_index.setdefault("version", 1)
+    root_index["tileSize"] = 256
+    root_index["projection"] = "EPSG:3857"
+    root_index["dynamicQuadtree"] = True
+    root_index["quadtreePolicy"] = "Seules les tuiles fines (feuilles) sont stockées ; les parents et niveaux grossiers sont reconstitués à la demande depuis les 4 enfants (cache local)."
+    root_index["licenseNote"] = license_note
+    root_index["attribution"] = attribution
+    root_index["updatedAt"] = created
+    seasons_idx = root_index.setdefault("seasons", {})
+    for season in seasons:
+        variant = fused_full if season == "real" else seasonal_variant(fused_full, season)
+        tdir = repo_dir / "tiles" / season / str(z_out)
+        ensure_dir(tdir)
+        tiles = []
+        for iy, yy in enumerate(range(y0, y1 + 1)):
+            for ix, xx in enumerate(range(x0, x1 + 1)):
+                tile = variant[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256]
+                if tile.size == 0 or float(tile.std()) < 0.5:
+                    continue
+                Image.fromarray(tile).save(tdir / f"{xx}_{yy}.jpg", "JPEG", quality=90, optimize=True, subsampling=1)
+                tiles.append([xx, yy])
+                if season == "real":
+                    inf = infer_tile_metadata(tile)
+                    meta = {"season": "real", "z": z_out, "x": xx, "y": yy, "inferred": inf, "createdAt": created}
+                    (meta_dir / f"{xx}_{yy}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+        counts[season] = len(tiles)
+        seasons_idx[season] = {
+            "zooms": sorted(set(seasons_idx.get(season, {}).get("zooms", []) + [z_out])),
+            "leaves": {str(z_out): {"bbox": {"west": bbox[0], "south": bbox[1], "east": bbox[2], "north": bbox[3]}, "tiles": tiles, "count": len(tiles)}},
+            "updatedAt": created,
+            "dynamicQuadtree": True,
+        }
+        (repo_dir / "seasons").mkdir(exist_ok=True)
+        (repo_dir / "seasons" / f"{season}.json").write_text(json.dumps({
+            "season": season, "zoom": z_out, "tileSize": 256, "projection": "EPSG:3857",
+            "bbox": {"west": bbox[0], "south": bbox[1], "east": bbox[2], "north": bbox[3]},
+            "tiles": tiles, "count": len(tiles), "attribution": attribution, "licenseNote": license_note,
+            "dynamicQuadtree": True, "createdAt": created,
+        }, ensure_ascii=False, indent=1), encoding="utf-8")
+    root_index_file.write_text(json.dumps(root_index, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"repo": str(repo_dir), "zoom": z_out, "seasons": counts, "total": sum(counts.values()), "metadata": str(meta_dir.relative_to(repo_dir))}
+
+
 # --------------------------------------------------------------------------- fusion des mosaïques de base
 def build_fusion_base(region: dict | None = None) -> dict:
     region = region or load_region()
@@ -530,6 +777,7 @@ def _load_source_mosaic(source_id: str, z_out: int, x0: int, x1: int, y0: int, y
     # Traitement par tuile : détection de vide + estimation/correction du vignettage radial.
     vig_ds: list[float] = []
     vig_corrected = 0
+    tile_stats: list[dict] = []
     for iy, yy in enumerate(range(sy0, sy1 + 1)):
         for ix, xx in enumerate(range(sx0, sx1 + 1)):
             f = folder / f"{xx}_{yy}.jpg"
@@ -546,10 +794,14 @@ def _load_source_mosaic(source_id: str, z_out: int, x0: int, x1: int, y0: int, y
             if vig["corrected"] and vignette_strength > 0:
                 arr = apply_vignetting(arr, vig.get("appliedD", vig["d"]), vignette_strength * 0.85)
                 vig_corrected += 1
+            infer = infer_tile_metadata(arr)
+            tile_stats.append({"ix": ix, "iy": iy, "x": xx, "y": yy, "vignetteD": round(vig["d"], 4), "vignetteCorrected": bool(vig["corrected"]), "inferred": infer})
             mosaic[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256] = arr
             mask[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256] = 1.0
     if mask.sum() < 256 * 256 * 0.05:
         return None
+    # Homogénéisation radiométrique des tuiles d'une même source (photos/dates disparates) + lissage des joints.
+    _homogenize_source_tiles(mosaic, mask, sx1 - sx0 + 1, sy1 - sy0 + 1, tile_stats)
     # Recadrage/rééchantillonnage exact sur la grille de sortie (tuiles Web Mercator gigognes).
     delta = z_out - z_s
     W_out, H_out = (x1 - x0 + 1) * 256, (y1 - y0 + 1) * 256
@@ -577,6 +829,7 @@ def _load_source_mosaic(source_id: str, z_out: int, x0: int, x1: int, y0: int, y
             "applied": vig_corrected,
         },
         "tileCovRatio": present / max(1, total),
+        "tileStats": tile_stats,
     }
 
 
@@ -749,6 +1002,23 @@ def build_ortho(args: argparse.Namespace) -> dict:
         out_path = (ROOT / out_path).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(out_rgb).save(out_path, "JPEG", quality=92, optimize=True, progressive=False, subsampling=1)
+    # Résumé des métadonnées inférées par contenu (saison probable, dominante, exposition, netteté, nuages).
+    inferred_summary = {}
+    for layer in layers:
+        ts = layer.get("tileStats") or []
+        seasons_count: dict[str, int] = {}
+        for t in ts:
+            k = t["inferred"]["inferredSeason"]
+            seasons_count[k] = seasons_count.get(k, 0) + 1
+        if ts:
+            def med(key: str) -> float:
+                return round(float(np.median([t["inferred"][key] for t in ts])), 4)
+            inferred_summary[layer["id"]] = {
+                "tilesInferred": len(ts), "inferredSeasons": seasons_count,
+                "medianLuma": med("lumaMean"), "medianGreenness": med("greenness"), "medianWarmCast": med("warmCast"),
+                "medianSharpness": med("sharpness"), "medianCloud": med("cloudScore"),
+                "medianHomogenizeGain": round(float(np.median([float(np.mean(t.get("homogenizeGains", [1, 1, 1]))) for t in ts])), 4),
+            }
     wf = out_path.with_suffix(".jgw")
     wf.write_text("\n".join(f"{world[k]:.10f}" for k in ["A", "D", "B", "E", "C", "F"]) + "\n", encoding="utf-8")
     sizes = [layer["tiles_present"] for layer in layers]
@@ -776,6 +1046,7 @@ def build_ortho(args: argparse.Namespace) -> dict:
         "cameraAngles": "non fournis par les tuiles orthorectifiées (aucune pose/RPC) : seules les corrections empiriques ci-dessus sont estimées ; la projection de sortie est choisie/adaptée (EPSG:3857 ou EPSG:4326)",
         "attribution": "Fusion locale HyperMap : " + " ; ".join(PROVIDER_LABEL.get(l["id"], l["id"]) for l in layers),
         "licenseNote": "Données dérivées locales (data/ortho, cache/hd-tiles/fusion, ignorés par Git). Elles héritent des licences des sources utilisées : EOX Sentinel-2 cloudless CC BY-NC-SA 4.0 (non commercial), Google Satellite usage local non redistribuable, Esri/NASA/USGS selon attribution.",
+        "inferredContentMetadata": inferred_summary,
         "durationSeconds": round(time.time() - t0, 1),
     }
     meta_path = out_path.with_suffix(".json")
@@ -804,6 +1075,19 @@ def build_ortho(args: argparse.Namespace) -> dict:
         pub_meta_file.write_text(json.dumps({"entries": entries}, ensure_ascii=False, indent=2), encoding="utf-8")
         meta["published"] = published
         meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    if getattr(args, "tiles_meta", None):
+        tm_path = Path(args.tiles_meta)
+        if not tm_path.is_absolute():
+            tm_path = (ROOT / tm_path).resolve()
+        tm_path.parent.mkdir(parents=True, exist_ok=True)
+        tm_path.write_text(json.dumps({"name": name, "zoom": z_out, "sources": {l["id"]: l.get("tileStats", []) for l in layers}}, ensure_ascii=False), encoding="utf-8")
+    if getattr(args, "repo", None):
+        seasons = [s.strip() for s in (args.seasons or "real,summer,autumn,winter,spring").split(",") if s.strip()]
+        seasons = [s for s in seasons if s in ("real", "summer", "autumn", "winter", "spring")] or ["real"]
+        repo_info = export_tiles_repo(Path(args.repo), fused_full, x0, x1, y0, y1, z_out, bbox, seasons, meta["attribution"], meta["licenseNote"])
+        meta["tilesRepo"] = repo_info
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"[fusion:ortho] dépôt de tuiles : {repo_info['total']} tuiles ({', '.join(f'{k}={v}' for k, v in repo_info['seasons'].items())}) -> {repo_info['repo']}", flush=True)
     print(f"[fusion:ortho] {out_rgb.shape[1]}×{out_rgb.shape[0]} {proj_name} -> {out_path} ({out_path.stat().st_size / 1048576:.1f} Mo) + {wf.name} + {meta_path.name}" + (f" ; {published['tiles']} tuiles publiées dans cache/hd-tiles/fusion/z{z_out}" if published else ""), flush=True)
     return meta
 
@@ -863,6 +1147,9 @@ def main() -> None:
     p.add_argument("--max-tiles", type=int, default=256)
     p.add_argument("--min-coverage", type=float, default=0.35)
     p.add_argument("--vignette-strength", type=float, default=1.0)
+    p.add_argument("--seasons", default="real,summer,autumn,winter,spring", help="variantes saisonnières à écrire dans le dépôt privé (avec --repo)")
+    p.add_argument("--repo", default=None, help="dépôt privé distinct pour les tuiles fines multi-saisons (ex. ../hypermap-tiles)")
+    p.add_argument("--tiles-meta", default=None, help="écrit les métadonnées inférées par tuile dans un JSON séparé")
     args = parser.parse_args()
     if args.mode == "base":
         build_fusion_base()

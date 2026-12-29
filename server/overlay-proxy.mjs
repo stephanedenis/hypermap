@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cacheDir, cacheStats } from './cache-store.mjs';
+import { getFusionTile, fusionRepoInfo } from './fusion-tiles.mjs';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) hypermap/0.1 (relief map; local app)';
 const GRHQ_LAYERS = '1,2,3,4,5,6,7,9,10,11,12,13,14,17,18,19,20,21,22,23';
@@ -62,9 +63,13 @@ export const HD_TILE_SOURCES = {
   // Source fusion : tuiles orthomosaïques publiées localement dans cache/hd-tiles/fusion/z…,
   // avec repli sur Esri (cache/réseau) partout ailleurs. Aucun appel amont spécifique.
   fusion: {
-    maxZoom: 19, ext: 'jpg', local: true,
+    maxZoom: 19, ext: 'jpg', local: true, localSeason: 'real',
     url: () => null,
   },
+  'fusion-summer': { maxZoom: 19, ext: 'jpg', local: true, localSeason: 'summer', url: () => null },
+  'fusion-autumn': { maxZoom: 19, ext: 'jpg', local: true, localSeason: 'autumn', url: () => null },
+  'fusion-winter': { maxZoom: 19, ext: 'jpg', local: true, localSeason: 'winter', url: () => null },
+  'fusion-spring': { maxZoom: 19, ext: 'jpg', local: true, localSeason: 'spring', url: () => null },
 };
 
 export function hdImageryPublic() {
@@ -88,11 +93,18 @@ async function getHdTile(root, sourceId, z, x, y) {
   const source = HD_TILE_SOURCES[sourceId];
   if (!source) return null;
   if (source.local) {
-    // Tuile fusionnée locale si elle existe ; sinon repli Esri (source non opt-in).
-    const localFile = path.join(cacheDir(root, 'hd-tiles', sourceId, String(z)), `${x}_${y}.${source.ext}`);
-    if (fs.existsSync(localFile) && fs.statSync(localFile).size > 0) return { buffer: fs.readFileSync(localFile), mime: 'image/jpeg', cached: true, fused: true };
     const n = 2 ** z;
     if (x < 0 || y < 0 || x >= n || y >= n) return null;
+    // 1) Dépôt privé distinct de tuiles fines multi-saisons (quadtree reconstruit dynamiquement).
+    const season = source.localSeason || 'real';
+    const repo = await getFusionTile(root, season, z, x, y);
+    if (repo) return repo;
+    // 2) Anciennes tuiles fusionnées publiées localement (cache/hd-tiles/fusion/z…) pour la saison réelle.
+    if (season === 'real') {
+      const localFile = path.join(cacheDir(root, 'hd-tiles', 'fusion', String(z)), `${x}_${y}.${source.ext}`);
+      if (fs.existsSync(localFile) && fs.statSync(localFile).size > 0) return { buffer: fs.readFileSync(localFile), mime: 'image/jpeg', cached: true, fused: true };
+    }
+    // 3) Repli Esri (source non opt-in) partout ailleurs.
     return getHdTile(root, 'esri', z, x, y);
   }
   const url = buildHdTileUrl(sourceId, z, x, y);
@@ -321,6 +333,10 @@ export async function handleOverlayApi(req, res, urlObj, root) {
       console.warn(`[cadastre-lot] ${err.message}`);
       json(502, { error: `fiche de lot indisponible : ${err.message}` });
     }
+    return true;
+  }
+  if (pathname === '/api/fusion-tiles/info') {
+    json(200, fusionRepoInfo());
     return true;
   }
   if (pathname.startsWith('/api/imagery-tile/')) {

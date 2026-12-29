@@ -78,6 +78,7 @@ des tuiles, à la stéréo/MVS et au cache disque. Aucun modèle n’est téléc
 | Phase | Contenu | Livrable |
 |---|---|---|
 | **0 (livrée)** | Apparence saisonnière déterministe par shader + documentation + captures | `season` dans l’UI/perm alien, 60 FPS, hors-ligne |
+| **0 bis (livrée)** | Dépôt privé distinct `hypermap-tiles` (tuiles fines multi-saisons, métadonnées inférées par contenu, homogénéisation luminance/couleur, quadtree reconstruit dynamiquement côté serveur) | `tiles/<saison>/<z>/…`, `/api/fusion-tiles/info`, `/api/imagery-tile/fusion[-saison]/…` ; voir `docs/IMAGERY_FUSION.md` |
 | 1 | Sidecars de provenance/date + import Sentinel-2 STAC (dates/soleil/bandes) + segmentation locale | `cache/ai/metadata`, masques d’occupation, couche « données horodatées » |
 | 2 | Textures saisonnières IA par tuiles, cache disque et source HD locale `season-*` | Cartes été/automne/hiver photoréalistes locales, sans bloquer le rendu |
 | 3 | MNT/DSM LiDAR ou drone + canopée 3D instanciée | Relief et végétation 3D détaillés, 60 FPS sur RTX 5000 |

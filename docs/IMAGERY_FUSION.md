@@ -39,6 +39,25 @@ Lanczos), puis découpe sur la bbox demandée et écriture d’un **worldfile** 
   Il hérite des licences des sources utilisées (notamment EOX Sentinel-2 cloudless **CC BY-NC-SA 4.0**, Google
   **usage local non redistribuable**).
 
+## 2 bis. Qualité : métadonnées inférées par le contenu et homogénéisation des tuiles
+
+Sans date/EXIF exploitables, le pipeline **infère par le contenu** de chaque tuile un ensemble de métadonnées
+(`infer_tile_metadata`) : luminance p10/p50/p90, contraste, saturation, verdure (`g − max(r,b)`), dominante chaude,
+netteté (gradient), score de nébulosité, cast chromatique, palette et **saison probable** (été/automne/hiver/printemps).
+Ces métadonnées sont résumées par source dans le JSON de l’orthomosaïque et écrites par tuile dans
+`<dépôt privé>/metadata/<z>/<x>_<y>.json`.
+
+Pour rendre **homogènes** des tuiles issues de photos/dates différents :
+
+1. **Vignettage radial** estimé/corrigé par tuile (garde-fous du §4).
+2. **Homogénéisation achromatique** des tuiles d’une même source : un champ lisse de luminance cible (moyenne gaussienne
+   sur le voisinage de tuiles) corrige les écarts locaux d’exposition par un gain de luminance borné 0,90–1,12, puis
+   les joints sont adoucis sur 3 px. **Aucun gain RVB par tuile** : appliquer des gains par canal selon le contenu
+   dominant (forêt verte, toits clairs) créait des artefacts magenta/verts — ne pas réintroduire cette approche.
+3. **Harmonisation colorimétrique inter-sources** sur la référence (p10/p50/p90 par canal, prudence 50 %) et
+   **recalage sous-pixel** par corrélation de phase.
+4. **Sélection de la meilleure source par pixel** avec feathering, remplacement des zones nuageuses/manquantes.
+
 ## 3. Orthomosaïque fine depuis le cache (`ortho`)
 
 ```bash
@@ -65,6 +84,37 @@ npm run imagery:fuse -- ortho \
   d’imagerie `fusion` de l’application utilise ces tuiles locales dans `HdImageryLayer` et **retombe sur Esri**
   partout où aucune tuile fusionnée n’a été publiée (source HD locale `fusion`, maxZoom 19, aucun appel amont
   spécifique). Sans `--sources google`, Google n’est jamais sollicité (opt-in local).
+
+### Dépôt privé distinct des tuiles fines multi-saisons et quadtree dynamique
+
+Les tuiles fines ne sont pas versionnées dans le dépôt public. Un dépôt **privé distinct**
+[`stephanedenis/hypermap-tiles`](https://github.com/stephanedenis/hypermap-tiles) (défaut local `../hypermap-tiles`,
+surcharge `HYPERMAP_TILES_REPO`) stocke **uniquement les feuilles fines** :
+
+```
+index.json                       # saisons, zooms, feuilles, bbox, attribution, licence
+seasons/<saison>.json            # index d'une saison
+tiles/<saison>/<z>/<x>_<y>.jpg   # tuiles fines 256×256 EPSG:3857 (ex. z16) — aucun parent stocké
+metadata/<z>/<x>_<y>.json        # métadonnées inférées par contenu pour chaque tuile réelle
+```
+
+```bash
+npm run imagery:fuse -- ortho --bbox=-73.61,45.475,-73.53,45.515 --zoom 16 --sources esri \
+  --name montreal-esri-hom --out data/ortho/montreal-esri-hom.jpg \
+  --repo ../hypermap-tiles --seasons real,summer,autumn,winter,spring
+```
+
+- Les variantes `summer/autumn/winter/spring` sont produites par la même logique de palette que le shader
+  (`seasonal_variant`) ; ce sont des simulations déterministes, pas des prises de vue réelles.
+- **Quadtree reconstruit dynamiquement** : `server/fusion-tiles.mjs` sert une feuille directement ; si un parent
+  (z15, z14…) est demandé, il est composé à la demande depuis ses 4 enfants (récursivement jusqu’aux feuilles) via
+  `scripts/lib/quadtree_tile.py`, puis mis en cache mémoire + `cache/fusion-quadtree/<saison>/<z>/`. Si un enfant
+  manque, la tuile retombe sur Esri. Routes : `/api/imagery-tile/fusion/<z>/<x>/<y>` (saison `real`, avec en plus
+  l'ancien cache local `cache/hd-tiles/fusion` et repli Esri) et `/api/imagery-tile/fusion-<saison>/...` ;
+  `/api/fusion-tiles/info` résume le dépôt (saisons, zooms, nombre de feuilles).
+- **Licences** : dépôt strictement privé, non redistribuable ; **aucune tuile Google** n’y est stockée (les tuiles
+  Google dérivées restent dans le cache local ignoré du poste). Voir `NOTICE.md` du dépôt privé et
+  `THIRD_PARTY_NOTICES.md`.
 
 Vérification interne : `npm run imagery:fuse:selftest` teste le vignettage synthétique, le recalage et la couleur.
 

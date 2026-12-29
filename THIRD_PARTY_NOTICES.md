@@ -110,3 +110,8 @@ tierce, tuile, image, base de données ou service, ni les marques citées. Les f
 ## Mosaïques dérivées locales (`fusion`, `data/ortho`, tuiles `fusion`)
 
 Les bitmaps produits localement par `scripts/data/fuse_imagery.py` (fusion des sources d’imagerie, orthomosaïques issues du cache) ne sont pas distribués dans ce dépôt (`data/` et `cache/` sont ignorés). Ils combinent des données dont les licences et attributions sont celles des sources utilisées (Esri World Imagery, Sentinel-2 cloudless 2025/2020 par EOX sous CC BY-NC-SA 4.0, NASA GIBS, USGS, Google Satellite en usage local strictement non redistribuable). Toute redistribution d’un bitmap dérivé doit respecter ces licences et conserver les attributions écrites dans les métadonnées `.json`.
+
+
+## Dépôt privé de tuiles fines multi-saisons (`hypermap-tiles`)
+
+Les tuiles fines multi-saisons générées localement (Esri/Sentinel/EOX, jamais Google) sont stockées dans un dépôt **privé distinct** (`stephanedenis/hypermap-tiles`, non distribué avec HyperMap). Il ne doit jamais être rendu public ni redistribué ; les attributions/licences des sources sont recopiées dans ses index et son `NOTICE.md`. Les variantes saisonnières déterministes sont des simulations de couleur, pas des prises de vue réelles ; les métadonnées par tuile sont inférées par le contenu, sans date/EXIF.
