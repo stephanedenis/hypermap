@@ -5,8 +5,11 @@ import { handleOverlayApi } from './server/overlay-proxy.mjs';
 import { handleDetailApi } from './server/detail-proxy.mjs';
 import { handleSearchApi } from './server/search-proxy.mjs';
 import { handleGevApi } from './server/gev-proxy.mjs';
+import { handleRealtyApi } from './server/realty-proxy.mjs';
+import { loadDotEnv } from './server/env.mjs';
 
 const ROOT = import.meta.dirname;
+loadDotEnv(ROOT);
 
 function staticDir(urlPrefix: string, dir: string): Plugin {
   return {
@@ -59,8 +62,9 @@ function overlayProxyApi(): Plugin {
     const isDetail = url.startsWith('/api/detail');
     const isSearch = url.startsWith('/api/search');
     const isGev = url.startsWith('/api/gev/');
-    if (!url.startsWith('/api/overlay') && !url.startsWith('/api/imagery-hd') && !url.startsWith('/api/imagery-tile') && !isDetail && !isSearch && !isGev && !url.startsWith('/api/cache') && !url.startsWith('/api/cadastre')) return next();
-    const handler = isDetail ? handleDetailApi : isSearch ? handleSearchApi : isGev ? handleGevApi : handleOverlayApi;
+    const isRealty = url.startsWith('/api/realty');
+    if (!url.startsWith('/api/overlay') && !url.startsWith('/api/imagery-hd') && !url.startsWith('/api/imagery-tile') && !isDetail && !isSearch && !isGev && !isRealty && !url.startsWith('/api/cache') && !url.startsWith('/api/cadastre')) return next();
+    const handler = isDetail ? handleDetailApi : isSearch ? handleSearchApi : isGev ? handleGevApi : isRealty ? handleRealtyApi : handleOverlayApi;
     handler(req, res, new URL(url, 'http://localhost'), ROOT).catch((err: Error) => {
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: err.message }));

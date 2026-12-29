@@ -42,6 +42,7 @@ export function cacheStats(root) {
     lots: 'Fiches de lots cadastraux',
     search: 'Recherches géocodées (adresses, cache hors-ligne)',
     gev: 'God’s Eye View (vols, séismes, satellites, feux)',
+    realty: 'Annonces immobilières RealtyAPI (Centris.ca / Realtor.ca)',
   };
   if (fs.existsSync(dir)) {
     let entries = [];

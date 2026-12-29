@@ -76,6 +76,19 @@ et Overpass — **© OpenStreetMap contributors, ODbL 1.0** (lignes électriques
 bâtiments 3D, sentiers, traversiers et quais issus des tuiles OpenMapTiles z13–z14 de détail —
 **© OpenStreetMap contributors / OpenMapTiles / OpenFreeMap, ODbL 1.0**.
 
+## 2 ter. RealtyAPI — annonces immobilières (plugin externe)
+
+Le plugin `plugins/realtyapi/` interroge **RealtyAPI** (https://www.realtyapi.io/, exploité par SORIKU LIMITED) via le
+proxy local `/api/realty/*` et la clé `REALTYAPI_KEY` conservée côté serveur. RealtyAPI est un **service propriétaire
+non officiel**, soumis à ses propres conditions d'utilisation et à ses crédits (recherche ≈ 1 crédit, détails ≈ 1 crédit) ;
+il n'est **ni affilié, ni approuvé** par Centris.ca, Realtor.ca ou leurs sociétés mères. Les données proviennent des
+annonces publiquement affichées par Centris.ca et Realtor.ca ; les marques et contenus des annonces (photos, textes)
+appartiennent à leurs propriétaires respectifs. L'utilisateur doit respecter les conditions RealtyAPI (clé personnelle,
+pas de revente, redistribution ou sous-licence de l'accès, pas de collecte au-delà de l'usage autorisé) et ne pas
+redistribuer les annonces téléchargées. Les réponses sont mises en cache localement (`cache/realty/`, 10 min pour les
+recherches, 60 min pour les détails) uniquement pour économiser les crédits et ne sont pas incluses dans le dépôt.
+Aucune clé n'est stockée dans Git (`.env` est ignoré ; voir `.env.example`).
+
 ## 2. Bibliothèques et outils logiciels
 
 Le code applicatif navigateur n'embarque pas de cadre tiers (DOM/TS natif + WebGL2 ; `earcut` est empaqueté pour la

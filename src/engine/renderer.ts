@@ -30,7 +30,7 @@ export interface RendererCallbacks {
   onFullscreen?: () => void;
   onNotice?: (message: string, tone?: 'info' | 'error') => void;
   onVectorZoom?: (zoom: number, loading: boolean) => void;
-  onMapClick?: (lon: number, lat: number) => void;
+  onMapClick?: (lon: number, lat: number, x?: number, y?: number) => void;
 }
 interface ProbeHit { internal: ProbeInfo; px: number; py: number }
 
@@ -727,10 +727,14 @@ export class HypermapRenderer {
       canvas.classList.remove('dragging');
       if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
       // Clic simple (sans déplacement) : utilisé notamment pour ouvrir la fiche du lot cadastral.
-      if (wasPan && e.type === 'pointerup' && e.button === 0 && moved < 5 && this.callbacks.onMapClick) {
+      if (wasPan && e.type === 'pointerup' && e.button === 0 && moved < 5) {
         const p = this.pointerPx(e);
         const hit = this.raycastScreen(p.x, p.y);
-        if (hit) this.callbacks.onMapClick(hit.lon, hit.lat);
+        if (hit) {
+          this.callbacks.onMapClick?.(hit.lon, hit.lat, p.x, p.y);
+          // Événement public pour les plugins (marqueurs cliquables : annonces immobilières, etc.).
+          window.dispatchEvent(new CustomEvent('hypermap:map-click', { detail: { lon: hit.lon, lat: hit.lat, x: p.x, y: p.y } }));
+        }
       }
     };
     canvas.addEventListener('pointerup', endDrag);

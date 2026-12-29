@@ -103,6 +103,15 @@ décisions critiques. La clé optionnelle `FIRMS_MAP_KEY` reste côté serveur e
 Consultez `docs/GODS_EYE_VIEW_DATA_SOURCES.md`, `THIRD_PARTY_NOTICES.md` et `plugins/gods-eye-view/licenses.json`
 pour les attributions et limites de chaque source ; le registre est également consultable dans l'application (bouton ⚖).
 
+## 7 ter. RealtyAPI (annonces immobilières)
+
+Le plugin RealtyAPI affiche des annonces issues de services tiers (RealtyAPI, Centris.ca, Realtor.ca) à titre
+informatif, sans garantie d'exactitude, de disponibilité, de prix ni de conformité ; ces informations ne constituent
+pas un avis immobilier, juridique ou financier. RealtyAPI est un service non officiel payant à crédits, soumis à ses
+conditions ; vous êtes responsable de l'usage de votre clé (`REALTYAPI_KEY`, conservée côté serveur et à ne jamais
+publier) et du respect des conditions RealtyAPI/Centris/Realtor.ca. Aucune clé ni donnée d'annonce n'est incluse dans le
+dépôt public. Voir `THIRD_PARTY_NOTICES.md` et `plugins/gods-eye-view/licenses.json` (panneau ⚖).
+
 ## 8. Contenu et données publiques
 
 Les données proviennent de sources ouvertes ou publiques décrites dans le README ; leurs auteurs et fournisseurs ne
@@ -134,4 +143,4 @@ no public/commercial service, no scraping). You are solely responsible for compl
 (OSM ODbL, Nominatim usage policy, EOX CC BY-NC-SA 4.0, Esri, NASA, USGS, Québec government data, HydroBASINS). Do not
 expose the local server publicly or abuse third-party services. The French text prevails.
 
-*Dernière mise à jour : 2026-12-29 (ajout God's Eye View, rails, lignes électriques, bâtiments 3D, registre de licences).*
+*Dernière mise à jour : 2026-12-29 (ajout God's Eye View, rails, lignes électriques, bâtiments 3D, registre de licences, plugin RealtyAPI).*

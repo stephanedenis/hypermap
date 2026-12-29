@@ -1,0 +1,8 @@
+{
+  "id": "realtyapi",
+  "name": "RealtyAPI — Centris.ca / Realtor.ca",
+  "version": "1.0.0",
+  "description": "Annonces immobilières en direct (Centris.ca et Realtor.ca via RealtyAPI) : marqueurs de prix sur la carte, filtres, fiche détaillée et lien vers l'annonce. Clé REALTYAPI_KEY côté serveur uniquement, cache local pour économiser les crédits.",
+  "entry": "index.js",
+  "author": "HyperMap"
+}

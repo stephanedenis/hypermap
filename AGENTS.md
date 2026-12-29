@@ -42,7 +42,7 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 53 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 54 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
@@ -73,7 +73,7 @@ src/
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
   plugins/builtins.ts      7 plugins intégrés (altimétrie, hydrographie, voirie, réseaux/bâtiments 3D, repères, navigation, données Québec)
   ui/app-ui.ts             DOM : HUD, préréglages, contrôles, recherche intelligente, cache, fiche de lot, aide
-plugins/                   plugins externes (sunlight, graticule, minimap, gods-eye-view + data licenciées + licenses.json/features.json)
+plugins/                   plugins externes (sunlight, graticule, minimap, gods-eye-view + data licenciées + licenses.json/features.json, realtyapi)
 config/region.json         emprise, résolutions, zooms, préréglages caméra
 config/basins-*.json       palette et noms des bassins
 scripts/                   pipeline de données (dont fetch-toponyms.mjs : Overpass complet), e2e, benchmark, captures
@@ -82,10 +82,12 @@ server/overlay-proxy.mjs   WMS/ArcGIS (Cadastre 2048 px, GRHQ, LiDAR) + tuiles H
 server/cache-store.mjs     racine du cache local (cache/ ou HYPERMAP_CACHE_DIR), statistiques /api/cache/stats
 server/search-proxy.mjs    index local (toponymie/rues) + adresses Nominatim en cache, /api/search ; UA GitHub (pas de courriel)
 server/gev-proxy.mjs       proxy God's Eye View (/api/gev/{flights,mil,quakes,satellites,fires}) + cache cache/gev
+server/realty-proxy.mjs    proxy RealtyAPI (/api/realty/{status,search,details}) ; clé serveur, cache cache/realty
+server/env.mjs             chargement local de .env (ignoré, valeurs jamais journalisées) ; .env.example fourni
 scripts/cache.mjs          CLI cache:stats / cache:preload (Chrome headless) / cache:clear
 server/detail-proxy.mjs    tuiles OpenFreeMap z12–z14 → rues, rails, sentiers, ruisseaux, eau, bâtiments 3D, libellés (/api/detail)
 data/                      données de base locales, généré, ignoré par Git
-cache/                     cache local hors-ligne (hd-tiles, overlays, detail, lots, search, gev), ignoré par Git
+cache/                     cache local hors-ligne (hd-tiles, overlays, detail, lots, search, gev, realty), ignoré par Git
 ```
 
 ### Invariants et pièges à connaître
@@ -122,11 +124,21 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   `server/gev-proxy.mjs` (`/api/gev/*`, cache mémoire + `cache/gev/`, UA GitHub, FIRMS seulement si `FIRMS_MAP_KEY`
   côté serveur) ; les snapshots `plugins/gods-eye-view/data/` (datacenters/dams ODbL, câbles TeleGeography CC BY-NC-SA
   3.0 **non commercial**) sont chargés paresseusement. `vendor/satellite.es.js` (MIT) propage les TLE. Le registre
-  `licenses.json` (60 entrées) et le catalogue `features.json` (22 fonctionnalités, statut porté/non porté) alimentent
+  `licenses.json` (61 entrées) et le catalogue `features.json` (22 fonctionnalités, statut porté/non porté) alimentent
   le panneau `#licenses-panel` (bouton `#btn-licenses`, événement `hypermap:open-licenses`) ; le registre complet est
   aussi dans `docs/GODS_EYE_VIEW_DATA_SOURCES.md` et `THIRD_PARTY_NOTICES.md`. Toute nouvelle source doit être ajoutée à
   ces fichiers et à `licenses.json`. Ne pas prétendre que les fonctions non portées (Cesium/Google Photorealistic 3D,
   CCTV, voix/OpenAI, transit, etc.) le sont.
+- **Plugin RealtyAPI** : `plugins/realtyapi/` (externe) expose 9 contrôles (activation, source Centris.ca/Realtor.ca,
+  transaction, type, rayon, chambres, prix max, rafraîchir, note), un overlay `realtyapi-overlay` (pastilles de prix,
+  max 80, clic via événement `hypermap:map-click` émis par `Renderer` avec `{lon,lat,x,y}`) et une fiche modale
+  plugin-owned. Le secret `REALTYAPI_KEY` (ou `REALTY_API_KEY`) est lu côté serveur via `server/env.mjs`/`.env` ignoré par
+  Git, envoyé uniquement dans l'en-tête `x-realtyapi-key` vers `centris.realtyapi.io` / `realtorca.realtyapi.io` ; ne
+  jamais l'exposer au client, le journaliser ou le mettre en cache. `/api/realty/status` n'expose que `configured` ;
+  `/search` (1 crédit) et `/details` (1 crédit) valident les paramètres, normalisent les réponses variables
+  (`normalizeRealtySearch/normalizeRealtyListing`) et mettent en cache `cache/realty/` 10 min (recherche) / 60 min
+  (détails) ; `refresh=1` force un appel. Sans clé : 503 `{noKey:true}` avant tout appel amont. Ne pas ajouter de
+  requête amont sans cache/validation ; respecter les conditions RealtyAPI (pas de revente/redistribution de l'accès).
 - **Imagerie multi-sources** : `manifest.imagery.sources` liste 5 mosaïques par défaut (`esri`, `s2cloudless-2025`,
   `s2cloudless-2020`, `gibs`, `usgs`) + `google` en opt-in local (conditions Google Maps, ne pas redistribuer, tuiles
   natives jusqu’à z20, `optIn: true` dans `config/region.json`). `TerrainLayer` garde un cache `Map<id, WebGLTexture>` ; `state.imagerySource`
@@ -190,7 +202,7 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   cross-origin (`Sec-Fetch-Site: cross-site`/Origin tiers), n'émet plus `Access-Control-Allow-Origin: *` et écoute sur
   127.0.0.1 ; ne pas exposer publiquement. Les User-Agent des scripts utilisent l'URL du dépôt (pas de courriel personnel).
 - **Cache local et fiche de lot** : tout le cache d’exécution est centralisé dans `cache/` (ou `HYPERMAP_CACHE_DIR`)
-  via `server/cache-store.mjs` : `overlays/`, `hd-tiles/`, `detail/`, `lots/`, `search/`, `gev/`. `/api/cache/stats` alimente le panneau 💾
+  via `server/cache-store.mjs` : `overlays/`, `hd-tiles/`, `detail/`, `lots/`, `search/`, `gev/`, `realty/`. `/api/cache/stats` alimente le panneau 💾
   de la barre supérieure ; un badge hors-ligne suit `navigator.onLine`. Le cache est **toujours prioritaire en ligne
   comme hors-ligne** : serveur cache-first, caches client LRU (mosaïques HD + Cache Storage `hypermap-hd-v1`, textures
   d’overlays par emprise), cache mémoire/HTTP du détail (`max-age=3600`) ; un retour sur un lieu visité est immédiat
@@ -242,7 +254,8 @@ Pour ajouter un plugin externe :
 
 Plugins externes fournis : `sunlight` (azimut/hauteur du soleil, ambiances), `graticule` (grille parallèles/méridiens),
 `minimap` (mini-carte de situation dessinée sur l'overlay 2D), `gods-eye-view` (vols ADS-B, militaires, séismes,
-satellites SGP4, feux NASA FIRMS, centres de données, barrages, câbles sous-marins + registre de licences et catalogue).
+satellites SGP4, feux NASA FIRMS, centres de données, barrages, câbles sous-marins + registre de licences et catalogue),
+`realtyapi` (annonces immobilières Centris.ca / Realtor.ca ; clé `REALTYAPI_KEY` côté serveur, cache `cache/realty`).
 
 ## Données
 
@@ -273,12 +286,13 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 
 ## Tests et vérification
 
-- `npm test` : 38 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
+- `npm test` : 41 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
   OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, aspect en degrés, URL WMS/ArcGIS, HD et
   tuiles natives ; cache local : racine/env, sous-dossiers, statistiques ; recherche : normalisation, abréviations,
-  score ; permalien : encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 53 points
-  (WebGL2 matériel, 11 plugins / 10 groupes / 44 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, panneau ⚖ licences/fonctionnalités, toponymie complète chargée et noms d’eau désactivables, 5 sources
+  score ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; permalien :
+  encodage/lecture des réglages et aller-retour).
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 54 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, panneau ⚖ licences/fonctionnalités, plugin RealtyAPI + proxy protégé, toponymie complète chargée et noms d’eau désactivables, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

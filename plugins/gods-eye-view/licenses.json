@@ -302,6 +302,13 @@
       "license": "Politique d'usage FOSSGIS ; données ODbL",
       "commercial": "usage raisonnable",
       "attribution": "routing.openstreetmap.de · © OpenStreetMap contributors (ODbL) · fix the map"
+    },
+    {
+      "id": "realtyapi",
+      "title": "RealtyAPI — Centris.ca / Realtor.ca",
+      "license": "Service propriétaire RealtyAPI (SORIKU LIMITED) — clé et conditions d'utilisation ; données issues des annonces publiques Centris.ca / Realtor.ca",
+      "commercial": "selon les conditions RealtyAPI",
+      "attribution": "RealtyAPI (realtyapi.io) — service non officiel, non affilié à Centris.ca ni Realtor.ca ; clé REALTYAPI_KEY côté serveur"
     }
   ],
   "bundledSnapshots": [
