@@ -40,12 +40,29 @@ function readDiskJson(file) {
 function writeDiskJson(file, value) {
   try { fs.mkdirSync(path.dirname(file), { recursive: true }); const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify(value)); fs.renameSync(tmp, file); } catch { /* cache best-effort */ }
 }
-function diskCached(root, name, ttl, loader) {
+function diskCached(root, name, ttl, loader, offline = false) {
   const file = path.join(cacheDir(root, 'gev'), name);
+  const memHit = mem.get(`disk:${name}`);
   const disk = readDiskJson(file);
-  if (disk && Date.now() - Number(disk.at || 0) < ttl && disk.data) return Promise.resolve({ data: disk.data, cached: true, at: disk.at });
-  return loader().then((data) => { const at = Date.now(); writeDiskJson(file, { at, data }); return { data, cached: false, at }; }).catch((err) => {
+  if (offline) {
+    // Hors-ligne : réponse immédiate depuis la mémoire ou le disque, même périmée, sans appel amont.
+    if (memHit?.data) return Promise.resolve({ data: memHit.data, cached: true, stale: true, offline: true, at: memHit.at });
+    if (disk && disk.data) return Promise.resolve({ data: disk.data, cached: true, stale: true, offline: true, at: disk.at });
+    return Promise.reject(Object.assign(new Error('hors-ligne : aucune donnée en cache pour cette couche'), { status: 503 }));
+  }
+  if (memHit && Date.now() - memHit.at < ttl) return Promise.resolve({ data: memHit.data, cached: true, at: memHit.at });
+  if (disk && Date.now() - Number(disk.at || 0) < ttl && disk.data) {
+    mem.set(`disk:${name}`, { at: disk.at, data: disk.data, ttl });
+    return Promise.resolve({ data: disk.data, cached: true, at: disk.at });
+  }
+  return loader().then((data) => {
+    const at = Date.now();
+    writeDiskJson(file, { at, data });
+    mem.set(`disk:${name}`, { at, data, ttl });
+    return { data, cached: false, at };
+  }).catch((err) => {
     if (disk && disk.data) return { data: disk.data, cached: true, stale: true, at: disk.at };
+    if (memHit?.data) return { data: memHit.data, cached: true, stale: true, at: memHit.at };
     throw err;
   });
 }
@@ -66,18 +83,17 @@ function normalizeAdsb(payload) {
   }
   return out;
 }
-async function getFlights(lat, lon, distNm) {
+async function getFlights(root, lat, lon, distNm, offline = false) {
   // adsb.lol attend un rayon en milles nautiques (max 250), point arrondi à 2 décimales pour mutualiser le cache.
   const la = Math.round(lat * 100) / 100, lo = Math.round(lon * 100) / 100, d = Math.max(10, Math.min(250, Math.round(distNm || 150)));
   const url = `https://api.adsb.lol/v2/lat/${la}/lon/${lo}/dist/${d}`;
-  const key = `flights:${la}:${lo}:${d}`;
-  return cached(key, 12000, async () => ({ fetchedAt: new Date().toISOString(), aircraft: normalizeAdsb(await fetchJson(url, 12000)) }));
+  return diskCached(root, `flights-${la}_${lo}_${d}.json`, 14000, async () => ({ fetchedAt: new Date().toISOString(), aircraft: normalizeAdsb(await fetchJson(url, 12000)) }), offline);
 }
-async function getMilitary() {
-  return cached('mil', 15000, async () => ({ fetchedAt: new Date().toISOString(), aircraft: (normalizeAdsb(await fetchJson('https://api.adsb.lol/v2/mil', 15000))).map((a) => ({ ...a, military: true })) }));
+async function getMilitary(root, offline = false) {
+  return diskCached(root, 'mil.json', 18000, async () => ({ fetchedAt: new Date().toISOString(), aircraft: (normalizeAdsb(await fetchJson('https://api.adsb.lol/v2/mil', 15000))).map((a) => ({ ...a, military: true })) }), offline);
 }
-async function getQuakes() {
-  return cached('quakes', 300000, async () => {
+async function getQuakes(root, offline = false) {
+  return diskCached(root, 'quakes.json', 300000, async () => {
     const j = await fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson', 12000);
     const features = Array.isArray(j?.features) ? j.features : [];
     return {
@@ -87,9 +103,9 @@ async function getQuakes() {
         time: Number(f.properties?.time) || 0, lon: f.geometry?.coordinates?.[0], lat: f.geometry?.coordinates?.[1], depthKm: f.geometry?.coordinates?.[2],
       })).filter((q) => Number.isFinite(q.lon) && Number.isFinite(q.lat)),
     };
-  });
+  }, offline);
 }
-async function getSatellites(root) {
+async function getSatellites(root, offline = false) {
   return diskCached(root, 'celestrak-active.json', 2 * 3600_000, async () => {
     const url = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle';
     const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) });
@@ -105,15 +121,19 @@ async function getSatellites(root) {
       satellites.push({ name, norad, l1, l2 });
     }
     return { fetchedAt: new Date().toISOString(), source: 'CelesTrak (Dr. T.S. Kelso)', satellites };
-  });
+  }, offline);
 }
 function parseCsvLine(line) { return line.split(',').map((s) => s.replace(/^"|"$/g, '').trim()); }
-async function getFires(root, region) {
-  const key = String(process.env.FIRMS_MAP_KEY || '').trim();
-  if (!key) { const err = new Error('FIRMS_MAP_KEY non configurée'); err.code = 'no_key'; throw err; }
+async function getFires(root, region, offline = false) {
   const file = path.join(cacheDir(root, 'gev'), 'firms.json');
   const disk = readDiskJson(file);
-  if (disk && Date.now() - Number(disk.at || 0) < 30 * 60_000 && Array.isArray(disk.data?.fires)) return { data: disk.data, cached: true, at: disk.at };
+  if (disk && Array.isArray(disk.data?.fires)) {
+    if (offline) return { data: disk.data, cached: true, stale: true, offline: true, at: disk.at };
+    if (Date.now() - Number(disk.at || 0) < 30 * 60_000) return { data: disk.data, cached: true, at: disk.at };
+  }
+  if (offline) throw Object.assign(new Error('hors-ligne : aucune donnée de feux en cache'), { status: 503 });
+  const key = String(process.env.FIRMS_MAP_KEY || '').trim();
+  if (!key) { const err = new Error('FIRMS_MAP_KEY non configurée'); err.code = 'no_key'; throw err; }
   if (Date.now() - lastFirmsAt < 6000) { if (disk?.data) return { data: disk.data, cached: true, stale: true, at: disk.at }; throw new Error('FIRMS trop sollicité'); }
   lastFirmsAt = Date.now();
   const b = region?.bbox || { west: -80.5, south: 43.5, east: -62, north: 51 };
@@ -149,23 +169,24 @@ export async function handleGevApi(req, res, urlObj, root) {
   if (!urlObj.pathname.startsWith('/api/gev/')) return false;
   if (req.method !== 'GET' && req.method !== 'HEAD') { json(res, 405, { error: 'méthode non autorisée' }); return true; }
   const route = urlObj.pathname.slice('/api/gev/'.length);
+  const offline = urlObj.searchParams.get('offline') === '1';
   try {
     let result;
     if (route === 'flights') {
       const lat = Number(urlObj.searchParams.get('lat')), lon = Number(urlObj.searchParams.get('lon'));
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) { json(res, 400, { error: 'lat/lon invalides' }); return true; }
-      result = await getFlights(lat, lon, Number(urlObj.searchParams.get('dist')) || 150);
+      result = await getFlights(root, lat, lon, Number(urlObj.searchParams.get('dist')) || 150, offline);
     } else if (route === 'mil') {
-      result = await getMilitary();
+      result = await getMilitary(root, offline);
     } else if (route === 'quakes') {
-      result = await getQuakes();
+      result = await getQuakes(root, offline);
     } else if (route === 'satellites') {
-      result = await getSatellites(root);
+      result = await getSatellites(root, offline);
     } else if (route === 'fires') {
       const region = readDiskJson(path.join(root, 'data/manifest.json'))?.region || null;
-      result = await getFires(root, region);
+      result = await getFires(root, region, offline);
     } else { json(res, 404, { error: 'route inconnue' }); return true; }
-    json(res, 200, { ...result.data, cached: result.cached, ...(result.stale ? { stale: true } : {}), fetchedAt: result.data?.fetchedAt || new Date(result.at).toISOString() }, { 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss' });
+    json(res, 200, { ...result.data, cached: result.cached, ...(result.stale ? { stale: true } : {}), ...(result.offline ? { offline: true } : {}), fetchedAt: result.data?.fetchedAt || new Date(result.at).toISOString() }, { 'X-HyperMap-Cache': result.cached ? (result.stale ? 'stale' : 'hit') : 'miss' });
   } catch (err) {
     const status = err?.code === 'no_key' ? 503 : 502;
     json(res, status, { error: err?.message || 'amont indisponible', ...(err?.code === 'no_key' ? { noKey: true } : {}) });

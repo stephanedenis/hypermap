@@ -67,6 +67,7 @@ uniform vec3 uCameraPos;
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform vec2 uDomainKm;
 uniform float uExag;
 uniform float uUseImagery;
 uniform float uUseHypso;
@@ -114,11 +115,31 @@ void main() {
   float wrap = clamp((dot(n, uSunDir) + 0.28) / 1.28, 0.0, 1.0);
   float diff = mix(wrap, ndl, 0.35);
   float cav = clamp((textureLod(uHeight, vUv, 5.0).r - hf) / 480.0, -0.2, 0.16);
-  float shade = 0.40 + (0.68 + 0.5 * uSunDir.z) * diff + cav;
+
+  // Ombres portées par le relief (marche d'horizon vers le soleil) : une montagne qui masque
+  // le terrain derrière projette une ombre, ce qui rend l'occlusion et le relief lisible en 3D.
+  float shadow = 0.0;
+  float sunLen = length(uSunDir.xy);
+  if (sunLen > 0.001 && uSunDir.z > 0.02) {
+    vec2 rayDir = uSunDir.xy / sunLen;
+    float tanElev = clamp(uSunDir.z / sunLen, 0.14, 2.4);
+    for (int i = 0; i < 7; i++) {
+      float offKm = 0.18 * pow(1.85, float(i));
+      vec2 uvS = vUv + rayDir * (offKm / uDomainKm);
+      if (uvS.x < 0.0 || uvS.x > 1.0 || uvS.y < 0.0 || uvS.y > 1.0) break;
+      float hs = textureLod(uHeight, uvS, 0.0).r;
+      float rayH = vHeightM + offKm * 1000.0 * tanElev;
+      float excess = hs - rayH;
+      if (excess > 0.0) shadow = max(shadow, smoothstep(0.0, 140.0, excess));
+    }
+  }
+  // Contour d'occlusion : les pentes rasantes (crêtes/versants qui cachent l'arrière-plan) sont légèrement assombries.
+  vec3 V = normalize(uCameraPos - vWorld);
+  float grazing = pow(1.0 - clamp(abs(dot(n, V)), 0.0, 1.0), 3.0);
+  float shade = (0.40 + (0.68 + 0.5 * uSunDir.z) * diff + cav) * mix(1.0, 0.56, clamp(shadow, 0.0, 1.0)) * (1.0 - 0.16 * grazing);
   vec3 col = base * shade;
 
   // Reflet spéculaire discret sur les crêtes.
-  vec3 V = normalize(uCameraPos - vWorld);
   vec3 H = normalize(V + uSunDir);
   float spec = pow(max(dot(n, H), 0.0), 36.0) * 0.07 * max(uSunDir.z, 0.0);
   col += vec3(1.0, 0.95, 0.86) * spec;
@@ -165,11 +186,18 @@ void main() {
   // Fusion explicite dans l'ordre HD → Cadastre → GRHQ → LiDAR (les villes/rues restent des overlays 2D séparés).
   if (uHdAlpha > 0.001) {
     // La mosaïque HD est en tuiles Web Mercator : x linéaire en longitude, y converti depuis la latitude.
-    float lat = mix(uLatRange.x, uLatRange.y, vUv.y);
-    float merc = log(tan(0.7853981633974483 + radians(lat) * 0.5));
-    vec2 th = vec2((vUv.x - uHdRect.x) / uHdRect.z, (merc - uHdMerc.x) / (uHdMerc.y - uHdMerc.x));
-    if (th.x >= 0.0 && th.x <= 1.0 && th.y >= 0.0 && th.y <= 1.0) {
-      vec4 hc = texture(uHdImagery, th);
+    // Calcul local (différences de vUv) pour éviter l'annulation catastrophique de float32 qui
+    // quantifiait fortement la texture aux zooms extrêmes (z18–z20).
+    float spanDeg = uLatRange.y - uLatRange.x;
+    float latS = uLatRange.x + uHdRect.y * spanDeg;
+    float dLat = (vUv.y - uHdRect.y) * spanDeg;
+    float totalLat = uHdRect.w * spanDeg;
+    float latC = latS + 0.5 * totalLat;
+    float latM = latS + 0.5 * dLat;
+    float thX = (vUv.x - uHdRect.x) / uHdRect.z;
+    float thY = (dLat / cos(radians(latM))) / (totalLat / cos(radians(latC)));
+    if (thX >= 0.0 && thX <= 1.0 && thY >= 0.0 && thY <= 1.0) {
+      vec4 hc = texture(uHdImagery, vec2(thX, thY));
       col = mix(col, hc.rgb, clamp(hc.a * uHdAlpha, 0.0, 1.0));
     }
   }

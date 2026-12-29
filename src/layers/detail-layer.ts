@@ -134,6 +134,7 @@ uniform float uLiftKm;
 out vec3 vNormal;
 out float vTint;
 out vec3 vWorld;
+out float vGround;
 void main() {
   vec2 xy = aUv * uDomainKm;
   vec2 uv = clamp(aUv, 0.0, 1.0);
@@ -141,6 +142,7 @@ void main() {
   vWorld = vec3(xy, ground + aHeight * uExag * 0.85 + uLiftKm);
   vNormal = aNormal;
   vTint = aTint;
+  vGround = ground;
   gl_Position = uViewProj * vec4(vWorld, 1.0);
 }`;
 const BUILDING_FRAGMENT = `#version 300 es
@@ -148,10 +150,12 @@ precision highp float;
 in vec3 vNormal;
 in float vTint;
 in vec3 vWorld;
+in float vGround;
 uniform vec3 uSun;
 uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uExag;
 out vec4 outColor;
 void main() {
   vec3 n = normalize(vNormal);
@@ -162,6 +166,15 @@ void main() {
   vec3 base = mix(wallCool, wallWarm, vTint);
   base = mix(base, base * 1.18 + vec3(0.03), roof);
   vec3 lit = base * (0.5 + 0.62 * lambert);
+  // Occlusion / contact au sol : le pied des murs s'assombrit légèrement.
+  vec3 V = normalize(uCameraPos - vWorld);
+  float above = max(0.0, vWorld.z - vGround);
+  float contact = smoothstep(0.0, 0.0014 * max(1.0, uExag), above);
+  lit *= mix(0.52, 1.0, contact) * mix(1.0, 0.7, roof * 0.0);
+  // Contour d'occlusion : les faces rasantes (silhouette du bâtiment) sont assombries pour
+  // détacher l'objet du terrain qu'il masque.
+  float rim = pow(1.0 - clamp(abs(dot(n, V)), 0.0, 1.0), 2.0);
+  lit *= 1.0 - 0.24 * rim * (1.0 - roof * 0.55);
   float dist = distance(vWorld, uCameraPos);
   float fog = clamp(1.0 - exp(-dist * uFogDensity), 0.0, 0.7);
   outColor = vec4(mix(lit, uFogColor, fog * 0.55), 1.0);
@@ -607,7 +620,8 @@ export class DetailLayer {
   draw(pose: CameraPose, state: AppState, env: RenderEnv): void {
     if (!this.drawable) return;
     const gl = this.gl, u = this.uniforms;
-    const widthScale = Math.min(1.25, Math.max(0.48, pose.distance / 22));
+    // À très faible distance, les largeurs continuent de diminuer pour ne pas devenir d'énormes rubans.
+    const widthScale = Math.min(1.25, Math.max(0.012, Math.min(1.25, pose.distance / 22), 0.48 * Math.min(1, pose.distance / 4)));
     // Soulèvement minimal (0,7 m au plus près) : les éléments restent posés sur le sol/terrain.
     const lift = Math.min(0.02, Math.max(0.0007, pose.distance * 0.000006));
     const bridgeLift = lift + 0.006; // tabliers de pont ~6 m au-dessus du terrain/plan d'eau

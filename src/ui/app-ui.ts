@@ -416,7 +416,7 @@ export class AppUI {
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') return;
     }
-    if (q.length < 2) return;
+    if (q.length < 2 || navigator.onLine === false) return;
     // 2) Adresses et lieux via Nominatim (mis en cache local), fusionnés aux résultats locaux
     try {
       const res = await fetch(`${base}&online=1`, { signal: ac.signal, cache: 'no-store' });
@@ -658,7 +658,7 @@ export class AppUI {
           <tbody>${rows || '<tr><td colspan="3">Aucune donnée en cache pour le moment.</td></tr>'}</tbody>
         </table>
         <p class="cache-note">${escapeHtml(stats.note || '')}</p>
-        <p class="cache-note">Pour précharger une vue avant une panne Internet : <code class="cache-cmd">npm run cache:preload -- --url "&lt;permalink&gt;"</code> ou <code class="cache-cmd">npm run cache:preload -- --preset montreal --dist 10 --cadastre --grhq</code>. Le dossier peut être déplacé avec la variable <code class="cache-cmd">HYPERMAP_CACHE_DIR</code>.</p>`;
+        <p class="cache-note">Pour précharger une vue avant une panne Internet : <code class="cache-cmd">npm run cache:preload -- --url "&lt;permalink&gt;"</code> ou <code class="cache-cmd">npm run cache:preload -- --preset montreal --dist 10 --cadastre --grhq</code>. Le dossier peut être déplacé avec la variable <code class="cache-cmd">HYPERMAP_CACHE_DIR</code>. Les données live (RealtyAPI : recherches 6 h / détails 7 j ; God’s Eye View : vols, séismes, satellites, feux) sont conservées dans <code class="cache-cmd">cache/realty/</code> et <code class="cache-cmd">cache/gev/</code> et restent servies hors-ligne même périmées.</p>`;
     } catch (err) {
       content.innerHTML = `<p class="lot-empty">Statistiques du cache indisponibles : ${escapeHtml((err as Error).message)}</p>`;
     }

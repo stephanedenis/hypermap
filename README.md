@@ -66,7 +66,7 @@ nécessaire pour utiliser l'application.
   commandes, sources et points de vue.
 - **Plugins** : architecture inspirée de l'approche « couches + sources + providers » de `gods-eye-view`, adaptée à un
   moteur local. Six plugins intégrés et trois plugins externes chargés à chaud depuis `plugins/` sans recompilation
-  (53 contrôles, 11 groupes), un champ de recherche intelligente.
+  (52 contrôles, 11 groupes), un champ de recherche intelligente.
 - **Performance** : 60 images/s en 1080p et 1440p sur la Quadro RTX 5000 de la station, 4K avec résolution interne
   adaptative (voir [Performances](#performances)), rendu 2D natif superposé, aucune bibliothèque tierce dans le bundle.
 
@@ -548,11 +548,11 @@ reproductible.
 npm test             # 44 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 56 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 57 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 53 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, des 23 367 noms de rues, des
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 52 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
 5 sources d’imagerie (+ Google opt-in si construit), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
 lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
 ⚖ de licences/fonctionnalités, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,

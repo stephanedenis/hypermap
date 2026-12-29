@@ -120,7 +120,9 @@ export default {
     const visibleBox = (frame) => frame.visibleBBox || [frame.domain.west, frame.domain.south, frame.domain.east, frame.domain.north];
     const fail = (key, err) => { if (errors[key] !== err.message) { errors[key] = err.message; console.warn(`[God's Eye View] ${key}: ${err.message}`); } };
     const fetchJson = async (url) => {
-      const res = await fetch(url);
+      const offline = navigator.onLine === false;
+      const finalUrl = offline ? `${url}${url.includes('?') ? '&' : '?'}offline=1` : url;
+      const res = await fetch(finalUrl);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
       return data;

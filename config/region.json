@@ -109,7 +109,7 @@
   },
   "camera": {
     "fov": 42,
-    "minDistanceKm": 4,
+    "minDistanceKm": 0.1,
     "maxDistanceKm": 2600,
     "minPitch": 8,
     "maxPitch": 89.5,

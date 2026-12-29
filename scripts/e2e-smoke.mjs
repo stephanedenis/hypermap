@@ -80,7 +80,7 @@ try {
   check('MNT 8192×4096 + eau + bassins + rues chargés', boot.dem[0] === 8192 && boot.dem[1] === 4096 && boot.water && boot.basins && boot.streets > 1000 && boot.streetLabels === boot.streets, `${boot.streets} noms de rues`);
   check('Exagération par défaut = 6×', boot.exag === 6 && boot.exagLabel.includes('6'), `valeur ${boot.exag}, affichage ${boot.exagLabel}`);
   check('12 plugins chargés (7 intégrés + 5 externes, dont God’s Eye View et RealtyAPI)', boot.plugins.length === 12 && boot.plugins.every((p) => p.endsWith(':loaded')) && boot.plugins.some((p) => p.startsWith('gods-eye-view:loaded')) && boot.plugins.some((p) => p.startsWith('realtyapi:loaded')) && boot.plugins.some((p) => p.startsWith('networks:loaded')), boot.plugins.join(', '));
-  check('Contrôles générés par les plugins', boot.groups.length === 11 && boot.controls >= 53, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
+  check('Contrôles générés par les plugins', boot.groups.length === 11 && boot.controls >= 52, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
   check('Imagerie multi-sources (5 + Google en opt-in) + couches optionnelles déclarées', ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs'].every((id) => boot.imagerySources.includes(id)) && boot.imagerySources.every((id) => ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'google'].includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar', `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')}`);
   check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap') && boot.overlays.includes('gods-eye-view-overlay'), boot.overlays.join(', '));
@@ -352,6 +352,15 @@ try {
   check('4K : résolution interne adaptative, overlays natifs', uhd.w < 3840 && uhd.w > 2200 && uhd.ovW === 3840 && uhd.scale < 0.9, `${uhd.w}×${uhd.h} (×${uhd.scale.toFixed(2)}), overlay ${uhd.ovW}px, ${uhd.fps} FPS, ${uhd.tris}`);
   check('4K : rendu fluide (headless)', uhd.fps >= 28, `${uhd.fps} FPS`);
 
+  // Zoom extrême : au-delà de l'ancienne limite de 4 km, jusqu'à 0,12 km, avec mosaïque HD native et rendu stable.
+  await page.goto(`${BASE}/?lon=-73.56777&lat=45.49193&dist=0.12&yaw=0&pitch=85&exag=1&immediate=1&imagerySource=google&contours=0&boundaries=0&basins=0&water=0&roads=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
+  await page.waitForFunction(() => { const h = window.hypermap.renderer.hdStatus(); return (h.active && !h.loading) || h.error; }, null, { timeout: 60000 }).catch(() => {});
+  await page.waitForFunction(() => { const d = window.hypermap.renderer.detailStatus(); return d.active || d.error; }, null, { timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(900);
+  const zoomX = await page.evaluate(() => { const hm = window.hypermap; return { cam: hm.renderer.camera.getState(), hd: hm.renderer.hdStatus(), det: hm.renderer.detailStatus(), gl: hm.renderer.gl.getError(), minDist: hm.manifest.camera.minDistanceKm }; });
+  check('Zoom extrême (0,12 km) : imagerie HD native z≥18 et détail z14', Boolean(zoomX.minDist <= 0.15 && zoomX.cam.distance <= 0.13 && zoomX.hd.active && zoomX.hd.zoom >= 18 && zoomX.hd.width > 1000 && zoomX.det.active && zoomX.det.zoom === 14 && zoomX.gl === 0), `distance ${zoomX.cam.distance.toFixed(2)} km (min ${zoomX.minDist} km), HD z${zoomX.hd.zoom} ${zoomX.hd.width}×${zoomX.hd.height}, détail z${zoomX.det.zoom}`);
+
   // Recherche intelligente : suggestions locales (accents/abréviations), sélection avec repère et caméra.
   await page.locator('#search-input').fill('st-jean');
   await page.waitForSelector('.search-result', { timeout: 10000 }).catch(() => {});
@@ -371,12 +380,14 @@ try {
   await page.locator('#keys-close').click();
 
   // Plugin RealtyAPI : chargé, clé côté serveur uniquement, proxy protégé (requêtes hors navigateur pour ne pas polluer la console).
-  const realtyDom = await page.evaluate(() => ({ group: Boolean(document.querySelector('.ctrl-group[data-plugin="realtyapi"]')), overlay: window.hypermap.renderer.overlay.ids().includes('realtyapi-overlay') }));
+  const realtyDom = await page.evaluate(() => ({ group: Boolean(document.querySelector('.ctrl-group[data-plugin="realtyapi"]')), overlay: window.hypermap.renderer.overlay.ids().includes('realtyapi-overlay'), radiusControl: Boolean(document.querySelector('[data-control="realtyapi/realty-radius"]')), controls: document.querySelectorAll('.ctrl-group[data-plugin="realtyapi"] .ctrl').length }));
   const realtyStatus = await (await fetch(`${BASE}/api/realty/status`)).json();
   const realtyRes = await fetch(`${BASE}/api/realty/search?lat=45.5`);
   const realtyBody = await realtyRes.json().catch(() => ({}));
-  const realty = { configured: realtyStatus.configured, hasKeyField: 'key' in realtyStatus || JSON.stringify(realtyStatus).includes('x-realtyapi-key'), status: realtyRes.status, noKey: realtyBody.noKey === true, err: realtyBody.error || '', group: realtyDom.group, overlay: realtyDom.overlay };
-  check('Plugin RealtyAPI chargé, clé serveur non exposée, proxy protégé', Boolean(realty.group && realty.overlay && typeof realty.configured === 'boolean' && !realty.hasKeyField && ((realty.configured === false && realty.status === 503 && realty.noKey) || (realty.configured === true && realty.status === 400))), `configurée=${realty.configured}, réponse=${realty.status}${realty.noKey ? ' (noKey)' : ''}${realty.err ? ` — ${realty.err}` : ''}`);
+  const realtyOffRes = await fetch(`${BASE}/api/realty/search?provider=realtorca&lat=10&lon=10&radiusKm=1&offline=1`);
+  const realtyOffBody = await realtyOffRes.json().catch(() => ({}));
+  const realty = { configured: realtyStatus.configured, hasKeyField: 'key' in realtyStatus || JSON.stringify(realtyStatus).includes('x-realtyapi-key'), status: realtyRes.status, noKey: realtyBody.noKey === true, err: realtyBody.error || '', group: realtyDom.group, overlay: realtyDom.overlay, radiusControl: realtyDom.radiusControl, controls: realtyDom.controls, offlineOk: realtyOffRes.status === 503 || (realtyOffRes.status === 200 && realtyOffBody.cached === true), offlineLeak: JSON.stringify(realtyOffBody).includes('x-realtyapi-key') };
+  check('Plugin RealtyAPI chargé, rayon auto (sans curseur), clé serveur non exposée, proxy protégé', Boolean(realty.group && realty.overlay && realty.radiusControl === false && realty.controls === 8 && typeof realty.configured === 'boolean' && !realty.hasKeyField && !realty.offlineLeak && realty.offlineOk && ((realty.configured === false && realty.status === 503 && realty.noKey) || (realty.configured === true && realty.status === 400))), `configurée=${realty.configured}, réponse=${realty.status}${realty.noKey ? ' (noKey)' : ''}${realty.err ? ` — ${realty.err}` : ''}`);
 
   check('Aucune erreur console', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 } catch (err) {

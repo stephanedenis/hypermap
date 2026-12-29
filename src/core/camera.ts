@@ -156,7 +156,7 @@ export class Camera {
     const cp = Math.cos(pitch), sp = Math.sin(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw);
     const position: Vec3 = [s.x - sy * cp * s.distance, s.y - cy * cp * s.distance, targetZ + sp * s.distance];
     const view = mat4LookAt(position, target, [0, 0, 1]);
-    const near = clamp(s.distance * 0.0025, 0.08, 40);
+    const near = clamp(s.distance * 0.0025, 0.002, 40);
     const far = s.distance * 7 + this.domain.heightKm * 3 + this.maxHeightKm * exag * 6 + 400;
     const aspect = this.viewportWidth / this.viewportHeight;
     const fovY = this.config.fov * DEG;

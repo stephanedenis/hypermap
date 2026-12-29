@@ -42,7 +42,7 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 56 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 57 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
@@ -108,6 +108,16 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   polygones d'eau z12–z14 triangulés (earcut) drapés sur le MNT, sauf si GRHQ/LiDAR (couches officielles) est actif.
 - **Bassins** : `basin-colors.png` (4096×2048, RGBA) est peint dans le shader du terrain ; `basins.hmpk` ne contient que
   les contours (densifiés ≤ 4 km). Les remplissages ne sont plus des maillages GPU.
+- **Zoom extrême, mosaïques HD et occlusion 3D** : `config/region.json` `camera.minDistanceKm = 0.1` (plan proche
+  caméra abaissé à 0,002 km dans `Camera.pose()`). `HdImageryLayer` : budget normal 320 tuiles/6144 px, budget étendu
+  600 tuiles/8192 px choisi seulement si la largeur de mosaïque normale < `targetPx` (largeur CSS × DPR plafonnée 8192) ;
+  mémoire LRU 54 Mpx ; réutilisation d'une mosaïque couvrant la vue visible même plus détaillée que la grille
+  théorique ; Cache Storage `hypermap-hd-v1`. Le shader du terrain échantillonne la mosaïque HD avec un Mercator
+  normalisé local (`dLat`, `cos(latMid)`) — ne pas revenir à `merc - uHdMerc` (annulation float32 → blocs z18–z20).
+  Largeurs de rubans détaillées/réseaux réduites à très courte distance. Occlusion : ombres portées du relief par
+  marche d'horizon (7 échantillons vers le soleil), assombrissement des pentes rasantes, occlusion de contact et
+  contour de silhouette des bâtiments (shader `BUILDING_FRAGMENT`). Vérifier 60 FPS et l'absence de crénelage à
+  `dist=0.12` (Google z20) et aux vues montagneuses.
 - **Ponts et soulèvements (lifts)** : `scripts/fetch-bridges.mjs` extrait les ponts `brunnel=bridge` des tuiles z11 →
   `data/vectors/bridges.json` (4 113 tabliers : 652 routiers, 3 461 ferroviaires, 544 km ; manifest.bridges) ; `NetworksLayer`
   les dessine surélevés (~6,5 m) et `DetailLayer` extrait les ponts z12–z14 dans `data.bridges` (clés `road:…`/`rail:…`,
@@ -137,23 +147,32 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
 - **Plugin God's Eye View** : `plugins/gods-eye-view/` (externe, chargé à chaud) expose 8 toggles (`gevFlights`,
   `gevMilitary`, `gevQuakes`, `gevSatellites`, `gevFires`, `gevDatacenters`, `gevDams`, `gevCables`), un bouton
   d'ouverture du panneau ⚖ et une note ; overlay `gods-eye-view-overlay` (zIndex 18). Les données live passent par
-  `server/gev-proxy.mjs` (`/api/gev/*`, cache mémoire + `cache/gev/`, UA GitHub, FIRMS seulement si `FIRMS_MAP_KEY`
-  côté serveur) ; les snapshots `plugins/gods-eye-view/data/` (datacenters/dams ODbL, câbles TeleGeography CC BY-NC-SA
+  `server/gev-proxy.mjs` (`/api/gev/*`, cache disque+``cache/gev/`` pour vols/militaires/séismes/satellites/feux + mémoire,
+  repli stale/`offline=1` sans appel amont, UA GitHub, FIRMS seulement si `FIRMS_MAP_KEY` côté serveur) ; le plugin
+  ajoute `offline=1` hors-ligne et n'efface pas les données en cas d'erreur ; les snapshots `plugins/gods-eye-view/data/` (datacenters/dams ODbL, câbles TeleGeography CC BY-NC-SA
   3.0 **non commercial**) sont chargés paresseusement. `vendor/satellite.es.js` (MIT) propage les TLE. Le registre
   `licenses.json` (61 entrées) et le catalogue `features.json` (22 fonctionnalités, statut porté/non porté) alimentent
   le panneau `#licenses-panel` (bouton `#btn-licenses`, événement `hypermap:open-licenses`) ; le registre complet est
   aussi dans `docs/GODS_EYE_VIEW_DATA_SOURCES.md` et `THIRD_PARTY_NOTICES.md`. Toute nouvelle source doit être ajoutée à
   ces fichiers et à `licenses.json`. Ne pas prétendre que les fonctions non portées (Cesium/Google Photorealistic 3D,
   CCTV, voix/OpenAI, transit, etc.) le sont.
-- **Plugin RealtyAPI** : `plugins/realtyapi/` (externe) expose 9 contrôles (activation, source Centris.ca/Realtor.ca,
-  transaction, type, rayon, chambres, prix max, rafraîchir, note), un overlay `realtyapi-overlay` (pastilles de prix,
+- **Plugin RealtyAPI** : `plugins/realtyapi/` (externe) expose 8 contrôles (activation, source Centris.ca/Realtor.ca,
+  transaction, type, chambres, prix max, rafraîchir, note — pas de curseur de rayon, rayon déduit de la vue), un overlay `realtyapi-overlay` (pastilles de prix,
   max 80, clic via événement `hypermap:map-click` émis par `Renderer` avec `{lon,lat,x,y}`) et une fiche modale
   plugin-owned. Le secret `REALTYAPI_KEY` (ou `REALTY_API_KEY`) est lu côté serveur via `server/env.mjs`/`.env` ignoré par
   Git, envoyé uniquement dans l'en-tête `x-realtyapi-key` vers `centris.realtyapi.io` / `realtorca.realtyapi.io` ; ne
   jamais l'exposer au client, le journaliser ou le mettre en cache. `/api/realty/status` n'expose que `configured` ;
   `/search` (1 crédit) et `/details` (1 crédit) valident les paramètres, normalisent les réponses variables
-  (`normalizeRealtySearch/normalizeRealtyListing`) et mettent en cache `cache/realty/` 10 min (recherche) / 60 min
-  (détails) ; `refresh=1` force un appel. Sans clé : 503 `{noKey:true}` avant tout appel amont. Ne pas ajouter de
+  (`normalizeRealtySearch/normalizeRealtyListing`) et mettent en cache `cache/realty/` **6 h** (recherche, `REALTYAPI_SEARCH_TTL_MIN`)
+  / **7 jours** (détails, `REALTYAPI_DETAIL_TTL_HOURS`) ; `refresh=1` force un appel ; `offline=1` sert immédiatement le
+  cache disque même périmé sans appel amont (503 rapide si absent). En cas d'erreur amont, `cachedCall` renvoie le cache
+  disque (stale) sauf 401/no_key. Le plugin passe `offline=1` quand `navigator.onLine === false` et conserve le dernier
+  résultat affiché ; les recherches sont arrondies (cible 0,01°, rayon 1 km) pour mutualiser le cache. **Realtor.ca** renvoie les coordonnées dans chaque résultat de recherche
+  (`address.latitude/longitude`, champs `building.*`, `priceUnformatted`, `agents`) ; **Centris.ca** ne renvoie pas
+  de coordonnées dans `/search` : le serveur enrichit les `CENTRIS_ENRICH_MAX = 6` premières annonces via
+  `/details/byid` (1 crédit chacune, cache détails partagé, 3 workers) puis filtre celles restées sans position. Le
+  plugin demande `resultCount=6` pour Centris et 100 pour Realtor.ca, arrondit la cible à 0,01° et le rayon à 1 km
+  (signature de requête) pour limiter les crédits. Sans clé : 503 `{noKey:true}` avant tout appel amont. Ne pas ajouter de
   requête amont sans cache/validation ; respecter les conditions RealtyAPI (pas de revente/redistribution de l'accès).
 - **Imagerie multi-sources** : `manifest.imagery.sources` liste 5 mosaïques par défaut (`esri`, `s2cloudless-2025`,
   `s2cloudless-2020`, `gibs`, `usgs`) + `google` en opt-in local (conditions Google Maps, ne pas redistribuer, tuiles
@@ -175,15 +194,14 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   l’orthophoto, et l’opacité par défaut est 0,7. Un export 4096 px a été testé mais le service met ~65 s : rester à 2048 px.
 - **Imagerie HD (tuiles natives)** : `HdImageryLayer` télécharge des tuiles Web Mercator via
   `/api/imagery-tile/<source>/<z>/<x>/<y>` quand `state.imagery && state.hdImagery`, que la source est `google` (z20),
-  `esri` (z19), `s2cloudless-2025` ou `s2cloudless-2020` (z14), et que la caméra est à ≤ 140 km. Le zoom est le plus élevé possible
-  sous un budget de 320 tuiles / 6144 px par côté ; les tuiles sont assemblées dans un canvas (cache client + cache
-  disque `cache/hd-tiles/<source>/<z>/`) puis uploadées. Le shader convertit la latitude équirectangulaire
-  en ordonnée Web Mercator (`uHdMerc`, `uLatRange`) — indispensable pour l’alignement avec le terrain/les overlays.
-  Ne pas relancer de requête à chaque frame pendant le chargement : `loadingSig`/`loadingSource`/AbortController gèrent
-  l’annulation et la déduplication. Le budget ~300 tuiles donne z16 aux zooms rapprochés (~5 s de premier chargement,
-  ensuite cache) ; augmenter encore le budget alourdit fortement le premier affichage. `/api/imagery-hd/<source>`
-  (export EPSG:4326 2048 px) est conservé pour compatibilité/tests mais n’est plus utilisé par le client.
-  La bascule `hdImagery` est découplée de `imagery` et des couches Données Québec.
+  `esri` (z19), `s2cloudless-2025` ou `s2cloudless-2020` (z14), et que la caméra est à ≤ 140 km. Le zoom est le plus
+  élevé possible sous budget normal 320 tuiles / 6144 px, étendu 600 tuiles / 8192 px si nécessaire pour atteindre
+  `targetPx` (largeur CSS × DPR plafonnée 8192) ; voir l’invariant « Zoom extrême » pour le cache LRU 54 Mpx, Cache
+  Storage et l’échantillonnage Mercator local. Chaque mosaïque est assemblée dans un canvas puis uploadée ; ne pas
+  relancer de requête à chaque frame pendant le chargement (`loadingSig`/`loadingSource`/AbortController). Le budget
+  normal ~300 tuiles donne z16 aux zooms rapprochés ; le budget étendu ne s’active que sur écran haute résolution.
+  `/api/imagery-hd/<source>` (export EPSG:4326 2048 px) reste pour compatibilité/tests. La bascule `hdImagery` est
+  découplée de `imagery` et des couches Données Québec.
 - **Détail vectoriel z12–z14** : `Renderer.detailRequestFor()` choisit z14 (≤ 5,5 km), z13 (≤ 14 km) ou z12 (≤ 30 km),
   avec une emprise carrée autour de la cible, élargie au rectangle visible si la vue est rasante et plafonnée à 81
   tuiles (`cache/detail/z12..z14` ; z6–z11 restent le cache de build `data/cache/vector`). `DetailLayer` construit des rubans GPU (rues + ruisseaux) et des polygones d'eau
@@ -283,7 +301,7 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 | Imagerie 8192×4096 (5 sources + Google opt-in) | Google Satellite z10 ; Esri World Imagery z10 ; EOX Sentinel-2 cloudless 2025/2020 z10 ; NASA GIBS MODIS Terra 2024-09-15 z9 ; USGS NAIP z10 | `scripts/data/build-imagery.py` (filtre par ids en argument) | `data/raster/imagery-<id>.jpg`, `imagery.json` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
 | Noms de rues z12 | OpenFreeMap / OSM (tuiles z12 des localités) | `scripts/fetch-streets.mjs` | `data/labels/streets.json` (≈ 23 000 libellés) |
-| Recherche d’adresses | Nominatim / OpenStreetMap (ODbL, politique d’usage) | `server/search-proxy.mjs` (`/api/search`) | cache `cache/search/` + index local |
+| Recherche d’adresses | Nominatim / OpenStreetMap (ODbL, politique d’usage) | `server/search-proxy.mjs` (`/api/search`) | cache `cache/search/` (permanent) + index local hors-ligne |
 | Toponymie complète | OpenStreetMap via Overpass API (lieux, montagnes/collines, lacs, rivières) | `scripts/fetch-toponyms.mjs` (cache `data/cache/toponyms/`) | `data/labels/toponyms.json` (10,3 Mo, listes pré-triées) |
 | Masque d'eau 8192×4096 | polygones eau OpenMapTiles z11 | `scripts/data/build-watermask.py` | `data/raster/water-mask.png` |
 | Bassins niveau 6 | HydroBASINS v1c (WWF/HydroSHEDS) | `scripts/data/build-basins.py`, `scripts/pack-basins.mjs` | `data/basins/*` |
@@ -309,8 +327,8 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
   score ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 56 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée et noms d’eau désactivables, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 57 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 52 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée et noms d’eau désactivables, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

@@ -4,7 +4,7 @@
 
 const FONT = '"Inter", "Segoe UI", system-ui, sans-serif';
 const STATE_DEFAULTS = {
-  realtyProvider: 'centris', realtySearchType: 'For_Sale', realtyType: '', realtyRadius: 3,
+  realtyProvider: 'centris', realtySearchType: 'For_Sale', realtyType: '',
   realtyBeds: '', realtyMaxPrice: '',
 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,13 +40,12 @@ export default {
       provider: String(api.state.get('realtyProvider') || 'centris'),
       searchType: String(api.state.get('realtySearchType') || 'For_Sale'),
       propertyType: String(api.state.get('realtyType') || ''),
-      radiusKm: Math.max(0.5, Math.min(50, Number(api.state.get('realtyRadius')) || 3)),
       bedrooms: String(api.state.get('realtyBeds') || ''),
       maxPrice: String(api.state.get('realtyMaxPrice') || ''),
     });
-    const querySig = (st, lon, lat) => `${st.provider}|${st.searchType}|${st.propertyType}|${st.radiusKm}|${st.bedrooms}|${st.maxPrice}|${lon.toFixed(3)}|${lat.toFixed(3)}`;
-    const paramsFromState = (st) => {
-      const p = new URLSearchParams({ provider: st.provider, searchType: st.searchType, radiusKm: String(st.radiusKm), resultCount: st.provider === 'realtorca' ? '100' : '60' });
+    const querySig = (st, lon, lat, radiusKm) => `${st.provider}|${st.searchType}|${st.propertyType}|${radiusKm}|${st.bedrooms}|${st.maxPrice}|${lon.toFixed(2)}|${lat.toFixed(2)}`;
+    const paramsFromState = (st, radiusKm) => {
+      const p = new URLSearchParams({ provider: st.provider, searchType: st.searchType, radiusKm: String(radiusKm), resultCount: st.provider === 'realtorca' ? '100' : '6' });
       if (st.propertyType) p.set('propertyType', st.propertyType);
       if (st.bedrooms) p.set('bedrooms', st.bedrooms);
       if (st.maxPrice) p.set('priceRange', `max:${st.maxPrice}`);
@@ -58,11 +57,10 @@ export default {
     api.controls.add({ id: 'realty-provider', label: 'Source immobilière', type: 'select', order: 2, hint: 'Centris.ca couvre le Québec ; Realtor.ca couvre le Canada (données via RealtyAPI, non officiel)', options: [{ value: 'centris', label: 'Centris.ca (Québec)' }, { value: 'realtorca', label: 'Realtor.ca (Canada)' }], get: () => String(api.state.get('realtyProvider') || 'centris'), set: (v) => api.state.set('realtyProvider', v) });
     api.controls.add({ id: 'realty-search-type', label: 'Transaction', type: 'select', order: 3, options: [{ value: 'For_Sale', label: 'À vendre' }, { value: 'For_Rent', label: 'À louer' }], get: () => String(api.state.get('realtySearchType') || 'For_Sale'), set: (v) => api.state.set('realtySearchType', v) });
     api.controls.add({ id: 'realty-type', label: 'Type de propriété', type: 'select', order: 4, options: [{ value: '', label: 'Tous' }, { value: 'House', label: 'Maison' }, { value: 'Condo', label: 'Condo' }, { value: 'Plex', label: 'Plex / multilogement' }, { value: 'Lot', label: 'Terrain' }, { value: 'Commercial', label: 'Commercial' }], get: () => String(api.state.get('realtyType') || ''), set: (v) => api.state.set('realtyType', v) });
-    api.controls.add({ id: 'realty-radius', label: 'Rayon de recherche', type: 'slider', order: 5, min: 0.5, max: 15, step: 0.5, unit: 'km', format: (v) => `${Number(v).toLocaleString('fr-CA')} km`, get: () => Number(api.state.get('realtyRadius') || 3), set: (v) => api.state.set('realtyRadius', Number(v)) });
-    api.controls.add({ id: 'realty-beds', label: 'Chambres (minimum)', type: 'select', order: 6, options: [{ value: '', label: 'Toutes' }, { value: '1+', label: '1+' }, { value: '2+', label: '2+' }, { value: '3+', label: '3+' }, { value: '4+', label: '4+' }], get: () => String(api.state.get('realtyBeds') || ''), set: (v) => api.state.set('realtyBeds', v) });
-    api.controls.add({ id: 'realty-max-price', label: 'Prix maximal', type: 'select', order: 7, options: [{ value: '', label: 'Tous' }, { value: '300000', label: '300 000 $' }, { value: '500000', label: '500 000 $' }, { value: '750000', label: '750 000 $' }, { value: '1000000', label: '1 M$' }, { value: '1500000', label: '1,5 M$' }, { value: '2000000', label: '2 M$' }, { value: '5000000', label: '5 M$' }], get: () => String(api.state.get('realtyMaxPrice') || ''), set: (v) => api.state.set('realtyMaxPrice', v) });
-    api.controls.add({ id: 'realty-refresh', label: 'Mise à jour', type: 'buttons', order: 8, hint: 'Relancer une recherche (consomme 1 crédit RealtyAPI ; les recherches identiques sont sinon servies par le cache local)', buttons: [{ id: 'realty-force-refresh', label: 'Rafraîchir les annonces', title: 'Forcer une nouvelle requête RealtyAPI', onClick: () => { forceNext = true; lastAttempt = 0; error = null; } }] });
-    api.controls.add({ id: 'realty-note', label: 'RealtyAPI — clé et crédits', type: 'note', order: 9, text: 'Clé REALTYAPI_KEY configurable dans le menu 🔑 (Clés API, stockée côté serveur dans .env ignoré par Git). Chaque recherche ou fiche détaillée consomme 1 crédit ; les résultats sont mis en cache local (recherche 10 min, détails 60 min). RealtyAPI est un service non officiel, non affilié à Centris.ca ni Realtor.ca.' });
+    api.controls.add({ id: 'realty-beds', label: 'Chambres (minimum)', type: 'select', order: 5, options: [{ value: '', label: 'Toutes' }, { value: '1+', label: '1+' }, { value: '2+', label: '2+' }, { value: '3+', label: '3+' }, { value: '4+', label: '4+' }], get: () => String(api.state.get('realtyBeds') || ''), set: (v) => api.state.set('realtyBeds', v) });
+    api.controls.add({ id: 'realty-max-price', label: 'Prix maximal', type: 'select', order: 6, options: [{ value: '', label: 'Tous' }, { value: '300000', label: '300 000 $' }, { value: '500000', label: '500 000 $' }, { value: '750000', label: '750 000 $' }, { value: '1000000', label: '1 M$' }, { value: '1500000', label: '1,5 M$' }, { value: '2000000', label: '2 M$' }, { value: '5000000', label: '5 M$' }], get: () => String(api.state.get('realtyMaxPrice') || ''), set: (v) => api.state.set('realtyMaxPrice', v) });
+    api.controls.add({ id: 'realty-refresh', label: 'Mise à jour', type: 'buttons', order: 7, hint: 'Relancer une recherche (consomme 1 crédit RealtyAPI ; les recherches identiques sont sinon servies par le cache local)', buttons: [{ id: 'realty-force-refresh', label: 'Rafraîchir les annonces', title: 'Forcer une nouvelle requête RealtyAPI', onClick: () => { forceNext = true; lastAttempt = 0; error = null; } }] });
+    api.controls.add({ id: 'realty-note', label: 'RealtyAPI — clé et crédits', type: 'note', order: 8, text: 'Rayon automatique : la recherche couvre l’emprise visible autour de la cible (plafonnée au maximum du fournisseur : 50 km Centris.ca, 80 km Realtor.ca ; l’horizon lointain est ignoré si la vue est plus large). Clé REALTYAPI_KEY configurable dans le menu 🔑 (stockée côté serveur dans .env ignoré par Git). Chaque recherche ou fiche détaillée consomme 1 crédit ; résultats en cache local (recherche 10 min, détails 60 min). Service non officiel, non affilié à Centris.ca ni Realtor.ca. Realtor.ca fournit les coordonnées dans la recherche ; Centris.ca enrichit les 6 premières annonces via leurs détails (1 crédit chacune). Recherches en cache 6 h, détails 7 jours (cache/realty) et servis hors-ligne même périmés ; « Rafraîchir » force un appel (crédits).' });
 
     // ---------------------------------------------------------------- DOM (fiche annonce)
     const injectStyle = () => {
@@ -177,18 +175,27 @@ export default {
         void ensureStatus();
         const st = getState();
         const cam = frame.camera.get();
-        const targetSig = `${cam.lon.toFixed(4)}|${cam.lat.toFixed(4)}`;
-        const sig = querySig(st, cam.lon, cam.lat);
+        // Rayon déduit de l'emprise visible (pas de réglage manuel) ; plafonné au maximum du fournisseur.
+        const fovY = Number(frame.pose?.fovY) || (42 * Math.PI / 180);
+        const aspect = Number(frame.pose?.aspect) || (frame.width / Math.max(1, frame.height));
+        const halfW = cam.distanceKm * Math.tan(fovY / 2) * aspect;
+        const halfH = cam.distanceKm * Math.tan(fovY / 2);
+        const maxRadius = st.provider === 'realtorca' ? 80 : 50;
+        const radiusKm = Math.max(1, Math.round(Math.min(maxRadius, Math.max(halfW, halfH) * 1.15)));
+        const targetSig = `${cam.lon.toFixed(2)}|${cam.lat.toFixed(2)}`;
+        const sig = querySig(st, cam.lon, cam.lat, radiusKm);
         if (targetSig !== lastTarget) { lastTarget = targetSig; pendingSince = now; pendingSig = sig; }
         if (sig !== pendingSig) { pendingSig = sig; pendingSince = now; }
         const noKey = Boolean(status && status.configured === false);
         if (noKey) markers = [];
         if (!noKey && !loading && pendingSig === sig && pendingSince > 0 && now - pendingSince > 550 && now - lastAttempt > (error ? 15000 : 1200)) {
           if (sig !== loadedSig || forceNext) {
-            const force = forceNext; forceNext = false;
-            const params = paramsFromState(st);
-            params.set('lat', cam.lat.toFixed(5)); params.set('lon', cam.lon.toFixed(5));
+            const offline = navigator.onLine === false;
+            const force = forceNext && !offline; forceNext = false;
+            const params = paramsFromState(st, radiusKm);
+            params.set('lat', cam.lat.toFixed(3)); params.set('lon', cam.lon.toFixed(3));
             if (force) params.set('refresh', '1');
+            if (offline) params.set('offline', '1');
             loading = true; error = null; lastAttempt = now; attemptedSig = sig;
             const reqSig = sig;
             fetch(`/api/realty/search?${params.toString()}`)
@@ -197,7 +204,7 @@ export default {
                 if (disposed) return;
                 if (loadedSig === sig || attemptedSig === reqSig) {
                   listings = Array.isArray(data.listings) ? data.listings : [];
-                  meta = { provider: data.provider, providerLabel: data.providerLabel, cached: data.cached, stale: data.stale, credits: data.credits, total: data.total, withoutCoords: data.withoutCoords, fetchedAt: data.fetchedAt };
+                  meta = { provider: data.provider, providerLabel: data.providerLabel, cached: data.cached, stale: data.stale, offline: data.offline, credits: data.credits, total: data.total, withoutCoords: data.withoutCoords, enriched: data.enriched, fetchedAt: data.fetchedAt };
                   loadedSig = reqSig; error = null;
                 }
               })
@@ -250,11 +257,11 @@ export default {
         const provider = meta?.providerLabel || providerLabel(st.provider);
         let text;
         if (status && status.configured === false) text = 'RealtyAPI · clé non configurée (REALTYAPI_KEY côté serveur)';
-        else if (error) text = `RealtyAPI (${provider}) · erreur : ${String(error).slice(0, 90)}`;
+        else if (error) text = listings.length ? `RealtyAPI (${provider}) · cache local (${listings.length} annonce(s)) · ${String(error).slice(0, 70)}` : `RealtyAPI (${provider}) · erreur : ${String(error).slice(0, 90)}`;
         else if (loading && !listings.length) text = `RealtyAPI (${provider}) · recherche…`;
         else {
           const bits = [`${listings.length} annonce(s)`];
-          if (meta?.cached) bits.push(meta.stale ? 'cache (hors-ligne)' : 'cache');
+          if (meta?.cached) bits.push(meta.stale || meta.offline ? 'cache (hors-ligne)' : 'cache');
           if (meta?.withoutCoords) bits.push(`${meta.withoutCoords} sans position`);
           if (meta?.credits && Number.isFinite(meta.credits.remaining)) bits.push(`${meta.credits.remaining} crédit(s)`);
           text = `RealtyAPI · ${provider} · ${bits.join(' · ')}`;

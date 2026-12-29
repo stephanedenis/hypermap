@@ -18,8 +18,11 @@ const TYPE_MAP = {
 };
 const mem = new Map();
 const inflight = new Map();
-const SEARCH_TTL_MS = 10 * 60_000;
-const DETAIL_TTL_MS = 60 * 60_000;
+function envNumber(name, fallback) { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : fallback; }
+// TTL généreux pour limiter les crédits ; rafraîchissement manuel possible (refresh=1).
+const SEARCH_TTL_MS = envNumber('REALTYAPI_SEARCH_TTL_MIN', 360) * 60_000; // 6 h par défaut
+const DETAIL_TTL_MS = envNumber('REALTYAPI_DETAIL_TTL_HOURS', 168) * 3600_000; // 7 jours par défaut
+const CENTRIS_ENRICH_MAX = 6; // Centris search ne renvoie pas de coordonnées : détails pour les N premières annonces
 let lastUpstreamAt = 0;
 
 export function realtyKey() {
@@ -89,7 +92,7 @@ function getPath(obj, paths) {
     let cur = obj;
     for (const part of p.split('.')) {
       if (cur == null) break;
-      cur = cur[part];
+      cur = Array.isArray(cur) && /^\d+$/.test(part) ? cur[Number(part)] : cur[part];
     }
     if (cur !== undefined && cur !== null && cur !== '') return cur;
   }
@@ -124,19 +127,27 @@ export function normalizeRealtyListing(item, providerId = 'centris') {
   if (!item || typeof item !== 'object') return null;
   const addressRaw = getPath(item, ['address', 'fullAddress', 'formattedAddress', 'propertyAddress', 'Address', 'location.address', 'location.formattedAddress']);
   let address = '';
+  let cityFromAddress = '';
   if (typeof addressRaw === 'string') address = addressRaw.trim();
   else if (addressRaw && typeof addressRaw === 'object') {
     const line1 = asText(getPath(addressRaw, ['line1', 'street', 'streetAddress', 'address', 'line', 'full']));
     const line2 = asText(getPath(addressRaw, ['line2', 'unit', 'suite', 'apt', 'apartment']));
     address = [line1, line2].filter(Boolean).join(' ');
+    const full = asText(addressRaw.full);
+    if (full) {
+      // Realtor.ca : "3K - 730 Rue Rose-de-Lima|Montréal (Le Sud-Ouest), Quebec H4C2L8"
+      const [streetPart, restPart = ''] = full.split('|');
+      address = streetPart.trim();
+      cityFromAddress = restPart.split(',')[0]?.trim() || '';
+    }
   }
-  const city = asText(getPath(item, ['city', 'City', 'address.city', 'address.locality', 'location.city', 'municipality']));
+  const city = asText(getPath(item, ['city', 'City', 'address.city', 'address.locality', 'location.city', 'municipality'])) || cityFromAddress;
   const postalCode = asText(getPath(item, ['postalCode', 'postal_code', 'zipCode', 'address.postalCode', 'address.postcode', 'location.postalCode']));
   const province = asText(getPath(item, ['province', 'state', 'address.province', 'address.state', 'location.province']));
-  const price = asNumber(getPath(item, ['price', 'listPrice', 'Price', 'priceRaw', 'askingPrice', 'price.value', 'price.amount']));
+  const price = asNumber(getPath(item, ['priceUnformatted', 'price', 'listPrice', 'Price', 'priceRaw', 'askingPrice', 'price.value', 'price.amount']));
   const geo = getPath(item, ['location', 'coordinates', 'geo', 'position']);
-  let lat = asNumber(getPath(item, ['latitude', 'lat', 'Latitude', 'location.latitude', 'location.lat', 'geo.latitude', 'coordinates.latitude', 'coordinates.lat']));
-  let lon = asNumber(getPath(item, ['longitude', 'lon', 'lng', 'Longitude', 'location.longitude', 'location.lon', 'location.lng', 'geo.longitude', 'coordinates.longitude', 'coordinates.lon', 'coordinates.lng']));
+  let lat = asNumber(getPath(item, ['latitude', 'lat', 'Latitude', 'address.latitude', 'location.latitude', 'location.lat', 'geo.latitude', 'coordinates.latitude', 'coordinates.lat']));
+  let lon = asNumber(getPath(item, ['longitude', 'lon', 'lng', 'Longitude', 'address.longitude', 'location.longitude', 'location.lon', 'location.lng', 'geo.longitude', 'coordinates.longitude', 'coordinates.lon', 'coordinates.lng']));
   if ((lat == null || lon == null) && Array.isArray(geo) && geo.length >= 2 && typeof geo[0] === 'number' && typeof geo[1] === 'number') {
     // GeoJSON [lon, lat] ou [lat, lon] selon le fournisseur
     if (providerId === 'realtorca') { lon = geo[0]; lat = geo[1]; } else { lat = geo[0]; lon = geo[1]; }
@@ -144,14 +155,16 @@ export function normalizeRealtyListing(item, providerId = 'centris') {
   // GeoJSON Point { type:'Point', coordinates:[lon,lat] }
   if ((lat == null || lon == null) && geo && geo.type === 'Point' && Array.isArray(geo.coordinates)) { lon = Number(geo.coordinates[0]); lat = Number(geo.coordinates[1]); }
   const id = asText(getPath(item, ['id', 'Id', 'ID', 'centrisId', 'listingId', 'mlsNumber', 'MLSNumber', 'propertyId', 'ListingKey', 'listingId']));
-  const bedrooms = asNumber(getPath(item, ['bedrooms', 'bedroomsTotal', 'BedroomsTotal', 'bedroomsCount', 'Bedrooms', 'rooms.bedrooms']));
-  const bathrooms = asNumber(getPath(item, ['bathrooms', 'bathroomsTotal', 'BathroomsTotalInteger', 'bathroomsCount', 'Bathrooms', 'bathroomsTotalInterior']));
-  const livingArea = asNumber(getPath(item, ['livingArea', 'livingAreaSqft', 'livingAreaSqFt', 'buildingArea', 'squareFeet', 'sqft', 'size', 'Area', 'buildingAreaTotal']));
-  const livingAreaUnit = asText(getPath(item, ['livingAreaUnit', 'areaUnit', 'sizeUnit'])) || 'sqft';
-  const propertyType = asText(getPath(item, ['propertyType', 'PropertyType', 'PropertySubType', 'type', 'category', 'property.type']));
-  const url = asText(getPath(item, ['url', 'listingUrl', 'link', 'permalink', 'canonicalUrl', 'detailUrl', 'ListingURL']));
+  const bedrooms = asNumber(getPath(item, ['bedrooms', 'bedroomsTotal', 'BedroomsTotal', 'bedroomsCount', 'Bedrooms', 'rooms.bedrooms', 'building.bedrooms']));
+  const bathrooms = asNumber(getPath(item, ['bathrooms', 'bathroomsTotal', 'BathroomsTotalInteger', 'bathroomsCount', 'Bathrooms', 'bathroomsTotalInterior', 'building.bathroomTotal']));
+  const areaRaw = getPath(item, ['livingArea', 'livingAreaSqft', 'livingAreaSqFt', 'buildingArea', 'squareFeet', 'sqft', 'size', 'Area', 'buildingAreaTotal', 'building.sizeInterior', 'building.floorAreaMeasurements.0.Area']);
+  const livingArea = asNumber(areaRaw);
+  const areaText = String(areaRaw ?? '');
+  const livingAreaUnit = asText(getPath(item, ['livingAreaUnit', 'areaUnit', 'sizeUnit'])) || (/m2|m²|sqm/i.test(areaText) ? 'sqm' : 'sqft');
+  const propertyType = asText(getPath(item, ['propertyType', 'PropertyType', 'PropertySubType', 'type', 'category', 'property.type', 'building.type']));
+  const url = asText(getPath(item, ['urlFr', 'url', 'listingUrl', 'link', 'permalink', 'canonicalUrl', 'detailUrl', 'ListingURL']));
   const photo = firstPhoto(getPath(item, ['photo', 'mainPhoto', 'image', 'imageUrl', 'photoUrl', 'photos', 'images', 'media', 'Media']));
-  const broker = asText(getPath(item, ['broker', 'brokerage', 'brokerageName', 'brokerName', 'agent', 'agentName', 'advertiser.name', 'organization.name', 'office.name']));
+  const broker = asText(getPath(item, ['broker', 'brokerage', 'brokerageName', 'brokerName', 'agent', 'agentName', 'advertiser.name', 'organization.name', 'office.name', 'agents.0.name']));
   return {
     id, provider: providerId, address: address || [city, province].filter(Boolean).join(', ') || `${providerId} #${id}`,
     city, province, postalCode, price, currency: 'CAD', propertyType, bedrooms, bathrooms, livingArea, livingAreaUnit,
@@ -168,14 +181,17 @@ function extractArray(root) {
 }
 
 /** Normalise une réponse de recherche (pure). */
-export function normalizeRealtySearch(root, providerId = 'centris') {
+export function normalizeRealtySearch(root, providerId = 'centris', keepWithoutCoords = false) {
   const arr = extractArray(root);
   const listings = [];
   let withoutCoords = 0;
   for (const item of arr) {
     const l = normalizeRealtyListing(item, providerId);
     if (!l) continue;
-    if (l.lat == null || l.lon == null) { withoutCoords++; continue; }
+    if (l.lat == null || l.lon == null) {
+      withoutCoords++;
+      if (!keepWithoutCoords) continue;
+    }
     listings.push(l);
   }
   const total = asNumber(getPath(root, ['total', 'count', 'totalCount', 'totalResults', 'resultCount', 'data.total', 'data.count']));
@@ -230,12 +246,18 @@ async function upstreamFetch(requestUrl, key, timeoutMs = 16000) {
   return { data, credits: { limit: Number.isFinite(creditsLimit) ? creditsLimit : null, remaining: Number.isFinite(creditsRemaining) ? creditsRemaining : null } };
 }
 
-async function cachedCall(root, kind, cacheKey, ttlMs, loader, force = false) {
-  const hit = force ? undefined : mem.get(cacheKey);
-  if (hit && Date.now() - hit.at < ttlMs) return { ...hit.value, cached: true, at: hit.at };
-  if (!force && inflight.has(cacheKey)) return { ...(await inflight.get(cacheKey)), cached: true };
+async function cachedCall(root, kind, cacheKey, ttlMs, loader, force = false, offline = false) {
+  const hit = offline ? mem.get(cacheKey) : (force ? undefined : mem.get(cacheKey));
   const file = cacheFile(root, kind, cacheKey);
   const disk = readDiskJson(file);
+  if (offline) {
+    // Hors-ligne : servir immédiatement le cache disque/mémoire, même périmé, sans aucune requête amont.
+    if (hit && hit.value) return { ...hit.value, cached: true, stale: true, offline: true, at: hit.at };
+    if (disk && disk.value) return { ...disk.value, cached: true, stale: true, offline: true, at: disk.at };
+    throw Object.assign(new Error('hors-ligne : aucune donnée RealtyAPI en cache pour cette recherche'), { status: 503, offline: true });
+  }
+  if (hit && Date.now() - hit.at < ttlMs) return { ...hit.value, cached: true, at: hit.at };
+  if (!force && inflight.has(cacheKey)) return { ...(await inflight.get(cacheKey)), cached: true };
   if (!force && disk && Date.now() - Number(disk.at || 0) < ttlMs && disk.value) return { ...disk.value, cached: true, at: disk.at };
   const p = (async () => {
     try {
@@ -263,7 +285,7 @@ export async function handleRealtyApi(req, res, urlObj, root) {
     json(res, 200, {
       configured: Boolean(key), providers: Object.keys(PROVIDERS), labels: Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, v.label])),
       attribution: 'Données RealtyAPI (non officiel, non affilié à Centris.ca ni Realtor.ca) — clé requise, crédits par appel, usage selon les conditions RealtyAPI.',
-      cache: 'cache/realty (recherches 10 min, détails 60 min)', pricing: 'recherche = 1 crédit, détails = 1 crédit',
+      cache: `cache/realty (recherches ${Math.round(SEARCH_TTL_MS / 60000)} min, détails ${Math.round(DETAIL_TTL_MS / 3600000)} h ; servis hors-ligne même périmés)`, pricing: 'recherche = 1 crédit, détails = 1 crédit (cache évite les appels répétés)',
     });
     return true;
   }
@@ -280,9 +302,46 @@ export async function handleRealtyApi(req, res, urlObj, root) {
       const cacheKey = `search:${providerId}:${JSON.stringify(reqObj.query)}`;
       const out = await cachedCall(root, 'search', cacheKey, SEARCH_TTL_MS, async () => {
         const up = await upstreamFetch(reqObj.url, key);
-        const norm = normalizeRealtySearch(up.data, providerId);
-        return { provider: providerId, providerLabel: reqObj.provider.label, query: reqObj.query, credits: up.credits, ...norm };
-      }, urlObj.searchParams.get('refresh') === '1');
+        const norm = normalizeRealtySearch(up.data, providerId, providerId === 'centris');
+        let enriched = 0;
+        let credits = up.credits;
+        if (providerId === 'centris' && norm.listings.length && norm.listings.some((l) => l.lat == null || l.lon == null)) {
+          // Centris.ca ne fournit pas les coordonnées dans les résultats de recherche : on récupère les
+          // détails (1 crédit chacun, cache 60 min) pour les CENTRIS_ENRICH_MAX premières annonces.
+          let nextIndex = 0;
+          const worker = async () => {
+            for (;;) {
+              const i = nextIndex++;
+              if (i >= norm.listings.length || i >= CENTRIS_ENRICH_MAX) return;
+              const item = norm.listings[i];
+              if (item.lat != null && item.lon != null) continue;
+              if (!item.id) continue;
+              try {
+                const dreq = buildRealtyDetailsRequest('centris', item.id);
+                const cell = await cachedCall(root, 'details', `details:centris:${item.id}`, DETAIL_TTL_MS, async () => {
+                  const dup = await upstreamFetch(dreq.url, key);
+                  return { provider: 'centris', providerLabel: dreq.provider.label, credits: dup.credits, details: summarizeDetails(dup.data, 'centris', dreq.id) };
+                });
+                const det = cell.details || {};
+                if (det.lat != null && det.lon != null) { item.lat = det.lat; item.lon = det.lon; }
+                if (det.address) item.address = det.address;
+                if (det.city && !item.city) item.city = det.city;
+                if (det.price != null) item.price = det.price;
+                if (det.livingArea != null && item.livingArea == null) { item.livingArea = det.livingArea; item.livingAreaUnit = det.livingAreaUnit; }
+                if (det.broker && !item.broker) item.broker = det.broker;
+                if (cell.credits && Number.isFinite(cell.credits.remaining)) credits = { ...(credits || {}), ...cell.credits };
+                enriched++;
+              } catch { /* fiche détail indisponible : annonce conservée sans position */ }
+            }
+          };
+          await Promise.all([worker(), worker(), worker()]);
+          // Ne garder que les annonces géolocalisées après enrichissement (les autres restent comptées).
+          const placed = norm.listings.filter((l) => l.lat != null && l.lon != null);
+          norm.withoutCoords = norm.listings.length - placed.length;
+          norm.listings = placed;
+        }
+        return { provider: providerId, providerLabel: reqObj.provider.label, query: reqObj.query, credits, enriched, ...norm };
+      }, urlObj.searchParams.get('refresh') === '1', urlObj.searchParams.get('offline') === '1');
       json(res, 200, { ...out, provider: providerId, providerLabel: reqObj.provider.label, fetchedAt: new Date(out.at).toISOString(), cached: Boolean(out.cached) }, { 'X-HyperMap-Cache': out.cached ? (out.stale ? 'stale' : 'hit') : 'miss' });
     } else if (route === '/details') {
       const providerId = String(urlObj.searchParams.get('provider') || 'centris');
@@ -291,7 +350,7 @@ export async function handleRealtyApi(req, res, urlObj, root) {
       const out = await cachedCall(root, 'details', cacheKey, DETAIL_TTL_MS, async () => {
         const up = await upstreamFetch(reqObj.url, key);
         return { provider: providerId, providerLabel: reqObj.provider.label, credits: up.credits, details: summarizeDetails(up.data, providerId, reqObj.id) };
-      }, urlObj.searchParams.get('refresh') === '1');
+      }, urlObj.searchParams.get('refresh') === '1', urlObj.searchParams.get('offline') === '1');
       json(res, 200, { ...out, provider: providerId, providerLabel: reqObj.provider.label, fetchedAt: new Date(out.at).toISOString(), cached: Boolean(out.cached) });
     } else {
       json(res, 404, { error: 'route inconnue (utiliser /api/realty/search ou /api/realty/details)' });

@@ -503,7 +503,8 @@ export class HypermapRenderer {
       { id: 'lidar', enabled: enabled.lidar, opacity: state.lidarOpacity, bbox: enabled.lidar ? this.computeSquareOverlayBBox(pose, 21) : null },
     ];
     this.overlayLayer.update(requests, pose.distance);
-    this.hdLayer.update({ sourceId: hdSource, enabled: hdEligible, bbox: visible, distanceKm: pose.distance });
+    const targetPx = Math.round(Math.min(8192, Math.max(1024, this.cssWidth * Math.min(2, window.devicePixelRatio || 1))));
+    this.hdLayer.update({ sourceId: hdSource, enabled: hdEligible, bbox: visible, distanceKm: pose.distance, targetPx });
     this.overlayDirty = this.overlayLayer.isLoading() || this.hdLayer.isLoading();
   }
 

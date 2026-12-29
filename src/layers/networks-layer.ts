@@ -251,7 +251,7 @@ export class NetworksLayer {
     if (!this.loaded || !this.vao || !this.ranges.length) return;
     if (state.railways === false && state.powerLines === false) return;
     const gl = this.gl, u = this.uniforms;
-    const widthScale = Math.min(2.6, Math.max(0.62, pose.distance / 95));
+    const widthScale = Math.min(2.6, Math.max(0.01, pose.distance / 95, 0.62 * Math.min(1, pose.distance / 4)));
     // Soulèvement minimal pour rester plaqué au terrain (les tabliers de pont ont leur propre surélévation).
     const lift = Math.min(0.03, Math.max(0.0005, pose.distance * 0.000004));
     gl.enable(gl.DEPTH_TEST);

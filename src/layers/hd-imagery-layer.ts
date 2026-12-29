@@ -9,6 +9,8 @@ export interface HdImageryRequest {
   /** Emprise visible non étendue, [ouest, sud, est, nord] en degrés. */
   bbox: [number, number, number, number] | null;
   distanceKm: number;
+  /** Largeur cible en pixels (écran 4K, etc.) pour choisir un zoom de mosaïque suffisant. */
+  targetPx?: number;
 }
 export interface HdImageryBinding {
   active: boolean; texture: WebGLTexture | null;
@@ -36,6 +38,10 @@ interface LoadedMosaic {
 const TILE = 256;
 const MAX_TILES = 320;
 const MAX_DIM = 6144;
+// Budget étendu utilisé uniquement si la mosaïque normale n'atteint pas la résolution de l'écran
+// (ex. écran 4K) : quelques tuiles de plus pour éviter l'interpolation entre deux échelles.
+const EXT_TILES = 600;
+const EXT_DIM = 8192;
 const CONCURRENCY = 24;
 const DEFAULT_MAX_ZOOM: Record<string, number> = { google: 20, esri: 19, 's2cloudless-2025': 14, 's2cloudless-2020': 14 };
 
@@ -46,7 +52,7 @@ function mercY(lat: number): number {
 function mercLat(y: number, n: number): number {
   return (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
 }
-function tileGridFor(bbox: [number, number, number, number], zoom: number): TileGrid | null {
+function tileGridFor(bbox: [number, number, number, number], zoom: number, maxTiles = MAX_TILES, maxDim = MAX_DIM): TileGrid | null {
   const n = 2 ** zoom;
   const x0 = Math.max(0, Math.floor(((bbox[0] + 180) / 360) * n));
   const x1 = Math.min(n - 1, Math.floor(((bbox[2] + 180) / 360) * n - 1e-9));
@@ -55,17 +61,26 @@ function tileGridFor(bbox: [number, number, number, number], zoom: number): Tile
   const y1 = Math.min(n - 1, Math.floor(yFor(bbox[1]) - 1e-9));
   if (x1 < x0 || y1 < y0) return null;
   const cols = x1 - x0 + 1, rows = y1 - y0 + 1, count = cols * rows;
-  if (count > MAX_TILES || cols * TILE > MAX_DIM || rows * TILE > MAX_DIM) return null;
+  if (count > maxTiles || cols * TILE > maxDim || rows * TILE > maxDim) return null;
   const west = (x0 / n) * 360 - 180, east = ((x1 + 1) / n) * 360 - 180;
   const north = mercLat(y0, n), south = mercLat(y1 + 1, n);
   return { zoom, x0, x1, y0, y1, cols, rows, count, bbox: [west, south, east, north], width: cols * TILE, height: rows * TILE };
 }
-function chooseGrid(bbox: [number, number, number, number], maxZoom: number): TileGrid | null {
-  for (let z = Math.max(0, Math.min(22, maxZoom)); z >= 3; z--) {
-    const g = tileGridFor(bbox, z);
-    if (g) return g;
-  }
-  return null;
+function chooseGrid(bbox: [number, number, number, number], maxZoom: number, targetPx = 3200): TileGrid | null {
+  const top = Math.max(0, Math.min(22, maxZoom));
+  const bestWithin = (maxTiles: number, maxDim: number): TileGrid | null => {
+    for (let z = top; z >= 3; z--) {
+      const g = tileGridFor(bbox, z, maxTiles, maxDim);
+      if (g) return g;
+    }
+    return null;
+  };
+  const normal = bestWithin(MAX_TILES, MAX_DIM);
+  if (!normal) return bestWithin(EXT_TILES, EXT_DIM);
+  // La mosaïque normale est déjà au moins aussi large que l'écran : inutile de charger plus de tuiles.
+  if (normal.width >= targetPx * 0.98) return normal;
+  const extended = bestWithin(EXT_TILES, EXT_DIM);
+  return extended && extended.zoom > normal.zoom ? extended : normal;
 }
 function tileImage(url: string, signal: AbortSignal): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -127,11 +142,11 @@ export class HdImageryLayer {
       return;
     }
     const padded = padBBox(req.bbox!, this.domain as DomainDegrees, 0.16);
-    const grid = chooseGrid(padded, this.tileMaxZoom[req.sourceId] ?? 20);
+    const grid = chooseGrid(padded, this.tileMaxZoom[req.sourceId] ?? 20, req.targetPx ?? 3200);
     if (!grid) { this.active = false; return; }
     // Cache client des mosaïques déjà assemblées : un lieu revisité est réaffiché instantanément
     // (aucun téléchargement, aucune décompression ni téléversement GPU).
-    const cached = this.findCachedMosaic(req.sourceId, grid.zoom, padded);
+    const cached = this.findCachedMosaic(req.sourceId, grid.zoom, padded, req.bbox!);
     if (cached) {
       this.loaded = cached;
       this.touchMosaic(cached);
@@ -139,7 +154,9 @@ export class HdImageryLayer {
       return;
     }
     const current = this.loaded;
-    if (current && current.sourceId === req.sourceId && current.zoom >= grid.zoom && rectContains(current.bbox, padded)) {
+    // Une mosaïque déjà affichée (même plus détaillée que la grille théorique) qui couvre la vue
+    // reste affichée : on préfère les tuiles détaillées en cache à une interpolation entre échelles.
+    if (current && current.sourceId === req.sourceId && current.zoom >= grid.zoom && (rectContains(current.bbox, padded) || rectContains(current.bbox, req.bbox!))) {
       this.active = true;
       return;
     }
@@ -154,10 +171,11 @@ export class HdImageryLayer {
     this.request(req.sourceId, grid, sig);
   }
 
-  private findCachedMosaic(sourceId: string, minZoom: number, padded: [number, number, number, number]): LoadedMosaic | null {
+  private findCachedMosaic(sourceId: string, minZoom: number, padded: [number, number, number, number], visible?: [number, number, number, number]): LoadedMosaic | null {
     let best: LoadedMosaic | null = null;
     for (const m of this.mosaics) {
-      if (m.sourceId !== sourceId || m.zoom < minZoom || !rectContains(m.bbox, padded)) continue;
+      if (m.sourceId !== sourceId || m.zoom < minZoom) continue;
+      if (!rectContains(m.bbox, padded) && !(visible && rectContains(m.bbox, visible))) continue;
       if (!best || m.zoom > best.zoom) best = m;
     }
     return best;
@@ -176,7 +194,7 @@ export class HdImageryLayer {
       if (existing.texture !== entry.texture && existing !== this.loaded) this.gl.deleteTexture(existing.texture);
     }
     this.mosaics.push(entry);
-    const MAX_PIXELS = 34_000_000;
+    const MAX_PIXELS = 54_000_000;
     const totalPixels = (): number => this.mosaics.reduce((sum, m) => sum + m.width * m.height, 0);
     while (this.mosaics.length > 3 || (totalPixels() > MAX_PIXELS && this.mosaics.length > 1)) {
       const idx = this.mosaics.findIndex((m) => m !== this.loaded);
