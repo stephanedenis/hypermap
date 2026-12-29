@@ -15,6 +15,8 @@ const WATERWAY_CLASSES = new Set(['river', 'canal', 'stream']);
 const NAME_ROAD_CLASSES = new Set([...ROAD_CLASSES, 'service']);
 const TILE_CACHE_MAX = 160;
 const tileFeatureCache = new Map();
+const resultCache = new Map();
+const RESULT_CACHE_MAX = 24;
 let templatePromise = null;
 
 function round6(v) { return Math.round(v * 1e6) / 1e6; }
@@ -269,9 +271,21 @@ export async function handleDetailApi(req, res, urlObj, root) {
   const bbox = parseBBox(urlObj.searchParams.get('bbox'));
   if (!bbox) { json(400, { error: 'bbox invalide (attendu : ouest,sud,est,nord en degrés)' }); return true; }
   try {
-    const result = await buildDetail(root, z, bbox);
-    const payload = Buffer.from(JSON.stringify(result));
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': payload.length, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+    const bboxKey = `${bbox.west.toFixed(6)},${bbox.south.toFixed(6)},${bbox.east.toFixed(6)},${bbox.north.toFixed(6)}`;
+    const key = `${z}|${bboxKey}`;
+    let payload = resultCache.get(key);
+    let hit = Boolean(payload);
+    if (payload) {
+      resultCache.delete(key);
+      resultCache.set(key, payload);
+    } else {
+      const result = await buildDetail(root, z, bbox);
+      payload = Buffer.from(JSON.stringify(result));
+      resultCache.set(key, payload);
+      if (resultCache.size > RESULT_CACHE_MAX) resultCache.delete(resultCache.keys().next().value);
+      hit = false;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': payload.length, 'Cache-Control': 'private, max-age=3600', 'X-HyperMap-Cache': hit ? 'hit' : 'miss' });
     res.end(req.method === 'HEAD' ? undefined : payload);
   } catch (err) {
     console.warn(`[detail] ${err.message}`);

@@ -260,7 +260,7 @@ export async function handleOverlayApi(req, res, urlObj, root) {
     const lotDir = cacheDir(root, 'lots');
     const lotFile = path.join(lotDir, `${cacheKey}.json`);
     if (fs.existsSync(lotFile)) {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-HyperMap-Cache': 'hit', 'Access-Control-Allow-Origin': '*' });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=3600', 'X-HyperMap-Cache': 'hit' });
       res.end(fs.readFileSync(lotFile));
       return true;
     }
@@ -301,7 +301,7 @@ export async function handleOverlayApi(req, res, urlObj, root) {
       }
       const payload = Buffer.from(JSON.stringify({ found: Boolean(lot), lot }));
       fs.writeFileSync(lotFile, payload);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': payload.length, 'Cache-Control': 'no-store', 'X-HyperMap-Cache': 'miss', 'Access-Control-Allow-Origin': '*' });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': payload.length, 'Cache-Control': 'private, max-age=3600', 'X-HyperMap-Cache': 'miss' });
       res.end(req.method === 'HEAD' ? undefined : payload);
     } catch (err) {
       console.warn(`[cadastre-lot] ${err.message}`);
@@ -322,7 +322,7 @@ export async function handleOverlayApi(req, res, urlObj, root) {
       const result = await getHdTile(root, sourceId, z, x, y);
       res.writeHead(200, {
         'Content-Type': result.mime, 'Content-Length': result.buffer.length, 'Cache-Control': 'private, max-age=86400',
-        'X-HyperMap-Tile': `${sourceId}/${z}/${x}/${y}`, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss', 'Access-Control-Allow-Origin': '*',
+        'X-HyperMap-Tile': `${sourceId}/${z}/${x}/${y}`, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss',
       });
       res.end(req.method === 'HEAD' ? undefined : result.buffer);
     } catch (err) {
@@ -340,8 +340,8 @@ export async function handleOverlayApi(req, res, urlObj, root) {
     try {
       const result = await getHdImagery(root, sourceId, bbox);
       res.writeHead(200, {
-        'Content-Type': result.mime, 'Content-Length': result.buffer.length, 'Cache-Control': 'private, max-age=300',
-        'X-HyperMap-Hd': sourceId, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss', 'Access-Control-Allow-Origin': '*',
+        'Content-Type': result.mime, 'Content-Length': result.buffer.length, 'Cache-Control': 'private, max-age=3600',
+        'X-HyperMap-Hd': sourceId, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss',
       });
       res.end(req.method === 'HEAD' ? undefined : result.buffer);
     } catch (err) {
@@ -360,8 +360,8 @@ export async function handleOverlayApi(req, res, urlObj, root) {
   try {
     const result = await getOverlayImage(root, source, bbox);
     res.writeHead(200, {
-      'Content-Type': result.mime, 'Content-Length': result.buffer.length, 'Cache-Control': 'private, max-age=300',
-      'X-HyperMap-Overlay': id, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss', 'Access-Control-Allow-Origin': '*',
+      'Content-Type': result.mime, 'Content-Length': result.buffer.length, 'Cache-Control': 'private, max-age=3600',
+      'X-HyperMap-Overlay': id, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss',
     });
     res.end(req.method === 'HEAD' ? undefined : result.buffer);
   } catch (err) {

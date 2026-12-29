@@ -143,7 +143,14 @@ def main() -> None:
     # Filtre optionnel : noms de sources passés en argument
     only = set(sys.argv[1:])
     by_id = {s["id"]: s for s in sources}
-    order = [s for s in sources if (not only or s["id"] in only or (s.get("fallback") in only and s.get("fallback") in by_id))]
+    optin = [s["id"] for s in sources if s.get("optIn")]
+    if not only and optin:
+        print(f"Sources opt-in ignorées par défaut : {', '.join(optin)} (activer explicitement avec : npm run data:imagery -- {' '.join(optin)})", flush=True)
+    order = [
+        s for s in sources
+        if (not only or s["id"] in only or (s.get("fallback") in only and s.get("fallback") in by_id))
+        and (not s.get("optIn") or s["id"] in only)
+    ]
     # Les sources de repli doivent être construites d'abord (cache Esri).
     for src in order:
         if src.get("fallback") in by_id:

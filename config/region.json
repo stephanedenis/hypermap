@@ -80,7 +80,9 @@
         "url": "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
         "attribution": "Google, Airbus, Maxar, CNES/Airbus, CNES/Airbus DS, USGS, AeroGRID, IGN, GIS User Community",
         "note": "Imagerie satellite Google à très haute résolution (tuiles natives jusqu’à z20). Usage local uniquement, soumis aux conditions Google Maps ; ne pas redistribuer.",
-        "fallback": "esri"
+        "fallback": "esri",
+        "optIn": true,
+        "license": "Conditions Google Maps — usage local uniquement, non redistribuable, aucun usage commercial/public"
       }
     ]
   },

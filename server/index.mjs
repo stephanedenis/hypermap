@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { handleOverlayApi } from './overlay-proxy.mjs';
 import { handleDetailApi } from './detail-proxy.mjs';
+import { handleSearchApi } from './search-proxy.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -121,9 +122,22 @@ function serveFile(req, res, file, { cacheControl = 'no-cache', allowGzip = fals
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
-  if (urlPath.startsWith('/api/overlay') || urlPath.startsWith('/api/imagery-hd') || urlPath.startsWith('/api/imagery-tile') || urlPath === '/api/detail' || urlPath.startsWith('/api/cache') || urlPath.startsWith('/api/cadastre')) {
+  // Serveur local sans authentification : refuser les appels d'API provenant d'un autre site
+  // (protège contre l'usage abusif via un navigateur tiers quand le serveur reste sur 127.0.0.1).
+  if (urlPath.startsWith('/api/')) {
+    const site = String(req.headers['sec-fetch-site'] || '');
+    const origin = String(req.headers.origin || '');
+    const host = String(req.headers.host || '');
+    const crossOrigin = site === 'cross-site' || Boolean(origin && host && !origin.endsWith(`://${host}`));
+    if (crossOrigin) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'requêtes cross-origin refusées : serveur local uniquement' }));
+      return;
+    }
+  }
+  if (urlPath.startsWith('/api/overlay') || urlPath.startsWith('/api/imagery-hd') || urlPath.startsWith('/api/imagery-tile') || urlPath === '/api/detail' || urlPath.startsWith('/api/cache') || urlPath.startsWith('/api/cadastre') || urlPath === '/api/search') {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    const handler = urlPath === '/api/detail' ? handleDetailApi : handleOverlayApi;
+    const handler = urlPath === '/api/detail' ? handleDetailApi : urlPath === '/api/search' ? handleSearchApi : handleOverlayApi;
     handler(req, res, urlObj, ROOT).catch((err) => {
       console.error('[api données]', err);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });

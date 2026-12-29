@@ -88,6 +88,7 @@ export class HdImageryLayer {
   private maxDistanceKm = 140;
   private notify: (message: string) => void = () => {};
   private loaded: LoadedMosaic | null = null;
+  private mosaics: LoadedMosaic[] = [];
   private active = false;
   private loading = false;
   private loadingSig: string | null = null;
@@ -128,6 +129,15 @@ export class HdImageryLayer {
     const padded = padBBox(req.bbox!, this.domain as DomainDegrees, 0.16);
     const grid = chooseGrid(padded, this.tileMaxZoom[req.sourceId] ?? 20);
     if (!grid) { this.active = false; return; }
+    // Cache client des mosaïques déjà assemblées : un lieu revisité est réaffiché instantanément
+    // (aucun téléchargement, aucune décompression ni téléversement GPU).
+    const cached = this.findCachedMosaic(req.sourceId, grid.zoom, padded);
+    if (cached) {
+      this.loaded = cached;
+      this.touchMosaic(cached);
+      this.active = true;
+      return;
+    }
     const current = this.loaded;
     if (current && current.sourceId === req.sourceId && current.zoom >= grid.zoom && rectContains(current.bbox, padded)) {
       this.active = true;
@@ -142,6 +152,38 @@ export class HdImageryLayer {
     }
     if (now < this.retryAfter) return;
     this.request(req.sourceId, grid, sig);
+  }
+
+  private findCachedMosaic(sourceId: string, minZoom: number, padded: [number, number, number, number]): LoadedMosaic | null {
+    let best: LoadedMosaic | null = null;
+    for (const m of this.mosaics) {
+      if (m.sourceId !== sourceId || m.zoom < minZoom || !rectContains(m.bbox, padded)) continue;
+      if (!best || m.zoom > best.zoom) best = m;
+    }
+    return best;
+  }
+
+  private touchMosaic(entry: LoadedMosaic): void {
+    const idx = this.mosaics.indexOf(entry);
+    if (idx >= 0) { this.mosaics.splice(idx, 1); this.mosaics.push(entry); }
+  }
+
+  private rememberMosaic(entry: LoadedMosaic): void {
+    const existing = this.mosaics.find((m) => m !== entry && m.sourceId === entry.sourceId && m.zoom === entry.zoom && m.bbox[0] === entry.bbox[0] && m.bbox[1] === entry.bbox[1] && m.bbox[2] === entry.bbox[2] && m.bbox[3] === entry.bbox[3]);
+    if (existing) {
+      const ix = this.mosaics.indexOf(existing);
+      if (ix >= 0) this.mosaics.splice(ix, 1);
+      if (existing.texture !== entry.texture && existing !== this.loaded) this.gl.deleteTexture(existing.texture);
+    }
+    this.mosaics.push(entry);
+    const MAX_PIXELS = 34_000_000;
+    const totalPixels = (): number => this.mosaics.reduce((sum, m) => sum + m.width * m.height, 0);
+    while (this.mosaics.length > 3 || (totalPixels() > MAX_PIXELS && this.mosaics.length > 1)) {
+      const idx = this.mosaics.findIndex((m) => m !== this.loaded);
+      if (idx < 0) break;
+      const [evicted] = this.mosaics.splice(idx, 1);
+      this.gl.deleteTexture(evicted.texture);
+    }
   }
 
   private cancelLoading(): void {
@@ -171,32 +213,67 @@ export class HdImageryLayer {
         if (!ctx) throw new Error('canvas 2D indisponible');
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        const tiles: { x: number; y: number; px: number; py: number }[] = [];
-        for (let y = grid.y0; y <= grid.y1; y++) for (let x = grid.x0; x <= grid.x1; x++) tiles.push({ x, y, px: (x - grid.x0) * TILE, py: (y - grid.y0) * TILE });
-        let cursor = 0;
-        const workers = Array.from({ length: Math.min(CONCURRENCY, tiles.length) }, async () => {
-          for (;;) {
-            if (token !== this.token) throw new DOMException('aborted', 'AbortError');
-            const i = cursor++;
-            if (i >= tiles.length) return;
-            const t = tiles[i];
-            const url = `/api/imagery-tile/${encodeURIComponent(sourceId)}/${grid.zoom}/${t.x}/${t.y}`;
-            const img = await tileImage(url, controller.signal);
-            if (token !== this.token) throw new DOMException('aborted', 'AbortError');
-            ctx.drawImage(img, t.px, t.py, TILE, TILE);
-            this.loadingDone++;
-          }
-        });
-        await Promise.all(workers);
-        if (token !== this.token) return;
+        // Cache persistant navigateur (Cache Storage) : un lieu déjà visité se réaffiche sans retélécharger
+        // ni re-décoder les 100–300 tuiles, même après un rechargement de page.
+        const persistUrl = `/__hypermap_hd/${encodeURIComponent(sourceId)}/${grid.zoom}/${grid.x0}_${grid.y0}_${grid.x1}_${grid.y1}.jpg`;
+        let fromPersistent = false;
+        if (typeof caches !== 'undefined') {
+          try {
+            const cache = await caches.open('hypermap-hd-v1');
+            const resp = await cache.match(persistUrl);
+            if (resp) {
+              const blob = await resp.blob();
+              const objectUrl = URL.createObjectURL(blob);
+              try {
+                const img = await tileImage(objectUrl, controller.signal);
+                if (token !== this.token) return;
+                ctx.drawImage(img, 0, 0, grid.width, grid.height);
+                fromPersistent = true;
+              } finally { URL.revokeObjectURL(objectUrl); }
+            }
+          } catch { /* cache persistant indisponible : repli sur les tuiles */ }
+        }
+        if (!fromPersistent) {
+          const tiles: { x: number; y: number; px: number; py: number }[] = [];
+          for (let y = grid.y0; y <= grid.y1; y++) for (let x = grid.x0; x <= grid.x1; x++) tiles.push({ x, y, px: (x - grid.x0) * TILE, py: (y - grid.y0) * TILE });
+          let cursor = 0;
+          const workers = Array.from({ length: Math.min(CONCURRENCY, tiles.length) }, async () => {
+            for (;;) {
+              if (token !== this.token) throw new DOMException('aborted', 'AbortError');
+              const i = cursor++;
+              if (i >= tiles.length) return;
+              const t = tiles[i];
+              const url = `/api/imagery-tile/${encodeURIComponent(sourceId)}/${grid.zoom}/${t.x}/${t.y}`;
+              const img = await tileImage(url, controller.signal);
+              if (token !== this.token) throw new DOMException('aborted', 'AbortError');
+              ctx.drawImage(img, t.px, t.py, TILE, TILE);
+              this.loadingDone++;
+            }
+          });
+          await Promise.all(workers);
+          if (token !== this.token) return;
+          // Enregistre la mosaïque assemblée (JPEG) pour les prochaines visites (asynchrone, non bloquant).
+          void (async () => {
+            try {
+              if (typeof caches === 'undefined' || typeof canvas.toBlob !== 'function') return;
+              const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+              if (!blob) return;
+              const cache = await caches.open('hypermap-hd-v1');
+              await cache.put(persistUrl, new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } }));
+              const keys = await cache.keys();
+              for (let i = 0; i < keys.length - 24; i++) await cache.delete(keys[i]);
+            } catch { /* quota ou contexte non sécurisé : ignorer */ }
+          })();
+        }
         const tex = createOverlayTexture(gl, canvas);
-        if (this.loaded?.texture) gl.deleteTexture(this.loaded.texture);
         const [w, s, e, n] = grid.bbox;
-        this.loaded = {
+        const entry: LoadedMosaic = {
           sourceId, zoom: grid.zoom, bbox: grid.bbox,
           mercSouth: mercY(s), mercNorth: mercY(n),
           width: grid.width, height: grid.height, tileCount: grid.count, texture: tex,
         };
+        this.loaded = entry;
+        this.rememberMosaic(entry);
         this.active = true;
         this.error = null;
         this.lastErrorAt = 0;
@@ -244,7 +321,12 @@ export class HdImageryLayer {
 
   dispose(): void {
     this.cancelLoading();
-    if (this.gl && this.loaded?.texture) this.gl.deleteTexture(this.loaded.texture);
+    if (this.gl) {
+      const seen = new Set<WebGLTexture>();
+      for (const m of this.mosaics) { if (!seen.has(m.texture)) { this.gl.deleteTexture(m.texture); seen.add(m.texture); } }
+      if (this.loaded && !seen.has(this.loaded.texture)) this.gl.deleteTexture(this.loaded.texture);
+    }
+    this.mosaics = [];
     this.loaded = null;
   }
 }

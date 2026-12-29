@@ -15,8 +15,10 @@ export interface OverlayRequest {
   bbox: [number, number, number, number] | null;
 }
 interface DomainDegrees { west: number; south: number; east: number; north: number }
+interface CachedOverlay { texture: WebGLTexture; rect: [number, number, number, number]; }
 interface State {
   meta: OverlaySourceMeta;
+  cache: CachedOverlay[];
   texture: WebGLTexture | null;
   rect: [number, number, number, number] | null;
   active: boolean;
@@ -109,7 +111,7 @@ export class DynamicOverlayLayer {
     this.domain = domain;
     this.notify = notify;
     this.states = [...sources].sort((a, b) => a.order - b.order).map((meta) => ({
-      meta, texture: null, rect: null, active: false, loading: false, opacity: meta.defaultOpacity, token: 0, retryAfter: 0, lastErrorAt: 0, error: null,
+      meta, cache: [], texture: null, rect: null, active: false, loading: false, opacity: meta.defaultOpacity, token: 0, retryAfter: 0, lastErrorAt: 0, error: null,
     }));
   }
 
@@ -127,6 +129,18 @@ export class DynamicOverlayLayer {
       if (!eligible) { state.active = false; continue; }
       const visible = req!.bbox!;
       if (state.rect && state.texture && rectContains(state.rect, visible)) { state.active = true; continue; }
+      // Cache client par couche : réutilise une image déjà téléchargée qui couvre la vue (retour instantané).
+      let reuse: CachedOverlay | null = null;
+      for (const entry of state.cache) if (rectContains(entry.rect, visible)) reuse = entry;
+      if (reuse) {
+        state.texture = reuse.texture;
+        state.rect = reuse.rect;
+        state.active = true;
+        state.error = null;
+        const ix = state.cache.indexOf(reuse);
+        if (ix >= 0) { state.cache.splice(ix, 1); state.cache.push(reuse); }
+        continue;
+      }
       if (state.loading) continue; // l'ancienne image reste affichée à son emplacement pendant le chargement
       if (now < state.retryAfter) { state.active = false; continue; }
       this.requestLayer(state, padBBox(visible, this.domain));
@@ -141,7 +155,7 @@ export class DynamicOverlayLayer {
     (async () => {
       let objectUrl: string | null = null;
       try {
-        const res = await fetch(url, { cache: 'no-store' });
+        const res = await fetch(url);
         if (!res.ok) {
           let detail = `HTTP ${res.status}`;
           try { const j = await res.json(); if (j?.error) detail = j.error; } catch { /* ignore */ }
@@ -153,7 +167,14 @@ export class DynamicOverlayLayer {
         if (token !== state.token) return;
         const source = state.meta.id === 'cadastre' ? refineCadastreImage(image) : image;
         const tex = createOverlayTexture(gl, source);
-        if (state.texture) gl.deleteTexture(state.texture);
+        const entry: CachedOverlay = { texture: tex, rect: bbox };
+        state.cache.push(entry);
+        while (state.cache.length > 4) {
+          const idx = state.cache.findIndex((c) => c.texture !== tex && c.texture !== state.texture);
+          if (idx < 0) break;
+          const [evicted] = state.cache.splice(idx, 1);
+          gl.deleteTexture(evicted.texture);
+        }
         state.texture = tex;
         state.rect = bbox;
         state.active = true;
@@ -195,7 +216,13 @@ export class DynamicOverlayLayer {
   }
 
   dispose(): void {
-    if (this.gl) for (const s of this.states) if (s.texture) this.gl.deleteTexture(s.texture);
+    if (this.gl) {
+      const seen = new Set<WebGLTexture>();
+      for (const s of this.states) {
+        for (const c of s.cache) if (!seen.has(c.texture)) { this.gl.deleteTexture(c.texture); seen.add(c.texture); }
+        if (s.texture && !seen.has(s.texture)) { this.gl.deleteTexture(s.texture); seen.add(s.texture); }
+      }
+    }
     this.states = [];
   }
 }

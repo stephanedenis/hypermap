@@ -20,5 +20,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Les données affichées par l'application ne sont pas couvertes par cette licence :
-voir la section « Sources, attributions et licences des données » du README.
+Les données, tuiles et services tiers affichés ou téléchargés par l'application ne sont pas couverts par cette licence :
+voir `DISCLAIMER.md`, `THIRD_PARTY_NOTICES.md` et la section « Cadre légal, licences et partage » du README.

@@ -40,6 +40,7 @@ export function cacheStats(root) {
     'hd-tiles': 'Tuiles d’imagerie haute résolution',
     detail: 'Tuiles vectorielles de détail (rues, eau, libellés)',
     lots: 'Fiches de lots cadastraux',
+    search: 'Recherches géocodées (adresses, cache hors-ligne)',
   };
   if (fs.existsSync(dir)) {
     let entries = [];

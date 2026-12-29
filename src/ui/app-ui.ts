@@ -24,6 +24,11 @@ export class AppUI {
   private unsubRegistry: () => void;
   private maxPresetsShown = 0;
   private last3DPitch = 35;
+  private searchResults: Array<{ name: string; kind: string; sub?: string; detail?: string; lon: number; lat: number; zoomKm?: number; source?: string }> = [];
+  private searchActiveIndex = 0;
+  private searchTimer = 0;
+  private searchSeq = 0;
+  private searchAbort: AbortController | null = null;
 
   constructor(deps: { store: Store<AppState>; host: PluginHost; renderer: HypermapRenderer; manifest: Manifest }) {
     this.store = deps.store;
@@ -61,6 +66,18 @@ export class AppUI {
     $('cache-close').addEventListener('click', () => this.closeCachePanel());
     $('cache-panel').addEventListener('click', (e) => { if (e.target === $('cache-panel')) this.closeCachePanel(); });
     $('lot-close').addEventListener('click', () => this.hideLotCard());
+    const searchInput = $<HTMLInputElement>('search-input');
+    searchInput.addEventListener('input', () => this.onSearchInput());
+    searchInput.addEventListener('keydown', (e) => this.onSearchKey(e));
+    $('search-clear').addEventListener('click', () => this.clearSearch());
+    $('search-results').addEventListener('click', (e) => {
+      const row = (e.target as HTMLElement).closest('.search-result') as HTMLElement | null;
+      if (row && row.dataset.index != null) this.selectSearchResult(Number(row.dataset.index));
+    });
+    document.addEventListener('pointerdown', (e) => {
+      const box = document.getElementById('search-box');
+      if (box && !box.contains(e.target as Node)) this.closeSearchResults();
+    });
     window.addEventListener('online', () => this.updateOfflineBadge());
     window.addEventListener('offline', () => { this.updateOfflineBadge(); this.toast('Connexion Internet perdue — le cache local est utilisé'); });
     this.updateOfflineBadge();
@@ -350,6 +367,114 @@ export class AppUI {
     else void document.exitFullscreen?.();
   }
 
+  // ---------------------------------------------------------------- Recherche intelligente
+  private onSearchInput(): void {
+    const input = $<HTMLInputElement>('search-input');
+    const q = input.value.trim();
+    $('search-clear').classList.toggle('hidden', q.length === 0);
+    window.clearTimeout(this.searchTimer);
+    if (!q) {
+      this.searchAbort?.abort();
+      this.searchResults = [];
+      this.closeSearchResults();
+      this.renderer.builtinOverlay.searchPin = null;
+      return;
+    }
+    this.searchTimer = window.setTimeout(() => void this.runSearch(q), 220);
+  }
+
+  private async runSearch(q: string): Promise<void> {
+    const seq = ++this.searchSeq;
+    this.searchAbort?.abort();
+    const ac = new AbortController();
+    this.searchAbort = ac;
+    const cam = this.renderer.camera.getState();
+    const base = `/api/search?q=${encodeURIComponent(q)}&lat=${cam.lat.toFixed(4)}&lon=${cam.lon.toFixed(4)}`;
+    // 1) Résultats locaux immédiats (hors-ligne, toponymie + rues)
+    try {
+      const res = await fetch(`${base}&online=0`, { signal: ac.signal, cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (seq !== this.searchSeq || $<HTMLInputElement>('search-input').value.trim() !== q) return;
+      this.showSearchResults(data, q, false);
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+    }
+    if (q.length < 2) return;
+    // 2) Adresses et lieux via Nominatim (mis en cache local), fusionnés aux résultats locaux
+    try {
+      const res = await fetch(`${base}&online=1`, { signal: ac.signal, cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (seq !== this.searchSeq || $<HTMLInputElement>('search-input').value.trim() !== q) return;
+      this.showSearchResults(data, q, true);
+    } catch { /* les résultats locaux restent affichés */ }
+  }
+
+  private showSearchResults(data: any, q: string, finalPass: boolean): void {
+    const results = Array.isArray(data.results) ? data.results : [];
+    this.searchResults = results;
+    if (this.searchActiveIndex >= results.length) this.searchActiveIndex = 0;
+    const panel = $('search-results');
+    const iconFor = (kind: string): string => kind === 'address' ? '🏠' : kind === 'street' ? '🛣️' : kind === 'water' ? '💧' : kind === 'peak' ? '⛰️' : '📍';
+    let html = '';
+    if (!results.length) {
+      html += `<div class="search-empty">${finalPass ? 'Aucun résultat pour « ' + escapeHtml(q) + ' »' : 'Recherche…'}</div>`;
+    } else {
+      html += results.map((r: any, i: number) => `<button class="search-result${i === this.searchActiveIndex ? ' active' : ''}" data-index="${i}" role="option" aria-selected="${i === this.searchActiveIndex}">
+        <span class="sr-icon" aria-hidden="true">${iconFor(r.kind)}</span>
+        <span class="sr-main"><span class="sr-name">${escapeHtml(r.name)}</span><span class="sr-detail">${escapeHtml(r.detail || r.sub || '')}</span></span>
+        <span class="sr-kind">${escapeHtml(r.sub || '')}</span>
+      </button>`).join('');
+    }
+    if (finalPass && results.length) {
+      const note = data.online === false
+        ? 'Résultats locaux uniquement (service d’adresses en ligne indisponible ou hors-ligne).'
+        : (data.cached ? 'Adresses et lieux via OpenStreetMap / Nominatim (réponse en cache local).' : 'Adresses et lieux via OpenStreetMap / Nominatim ; les recherches sont mises en cache local.');
+      html += `<div class="search-foot">${note}</div>`;
+    }
+    panel.innerHTML = html;
+    panel.classList.remove('hidden');
+  }
+
+  private onSearchKey(e: KeyboardEvent): void {
+    if (e.key === 'Escape') { this.closeSearchResults(); return; }
+    if (!this.searchResults.length) {
+      if (e.key === 'Enter') e.preventDefault();
+      return;
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); this.searchActiveIndex = (this.searchActiveIndex + 1) % this.searchResults.length; this.showSearchResults({ results: this.searchResults, online: true }, $<HTMLInputElement>('search-input').value.trim(), false); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); this.searchActiveIndex = (this.searchActiveIndex - 1 + this.searchResults.length) % this.searchResults.length; this.showSearchResults({ results: this.searchResults, online: true }, $<HTMLInputElement>('search-input').value.trim(), false); }
+    else if (e.key === 'Enter') { e.preventDefault(); this.selectSearchResult(this.searchActiveIndex); }
+  }
+
+  private closeSearchResults(): void { $('search-results').classList.add('hidden'); }
+
+  private selectSearchResult(index: number): void {
+    const r = this.searchResults[index];
+    if (!r) return;
+    const input = $<HTMLInputElement>('search-input');
+    input.value = r.name;
+    $('search-clear').classList.remove('hidden');
+    this.closeSearchResults();
+    this.renderer.builtinOverlay.searchPin = { lon: r.lon, lat: r.lat, name: r.name, kind: r.kind, detail: r.sub || '' };
+    const pitch = Math.max(32, this.renderer.camera.desired.pitch);
+    this.renderer.camera.flyToLonLat(r.lon, r.lat, { distance: r.zoomKm || 8, pitch });
+    this.setActivePreset(null);
+  }
+
+  private clearSearch(): void {
+    const input = $<HTMLInputElement>('search-input');
+    input.value = '';
+    $('search-clear').classList.add('hidden');
+    window.clearTimeout(this.searchTimer);
+    this.searchAbort?.abort();
+    this.searchResults = [];
+    this.closeSearchResults();
+    this.renderer.builtinOverlay.searchPin = null;
+    input.focus();
+  }
+
   private updateOfflineBadge(): void {
     const badge = document.getElementById('offline-badge');
     if (badge) badge.classList.toggle('hidden', navigator.onLine !== false);
@@ -405,7 +530,7 @@ export class AppUI {
     card.dataset.found = 'pending';
     content.innerHTML = `<div class="lot-eyebrow">Cadastre du Québec</div><div class="lot-number">Recherche du lot…</div><p class="lot-source">${lat.toFixed(5)}° N, ${Math.abs(lon).toFixed(5)}° O</p>`;
     try {
-      const res = await fetch(`/api/cadastre/lot?lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}`, { cache: 'no-store' });
+      const res = await fetch(`/api/cadastre/lot?lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}`);
       if (!res.ok) {
         let detail = `HTTP ${res.status}`;
         try { const j = await res.json(); if (j?.error) detail = j.error; } catch { /* ignore */ }

@@ -82,7 +82,7 @@ try {
   check('9 plugins chargés (6 intégrés + 3 externes)', boot.plugins.length === 9 && boot.plugins.every((p) => p.endsWith(':loaded')), boot.plugins.join(', '));
   check('Contrôles générés par les plugins', boot.groups.length === 8 && boot.controls >= 29, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
-  check('Imagerie multi-sources (6) + couches optionnelles déclarées', boot.imagerySources.length === 6 && ['google', 'esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs'].every((id) => boot.imagerySources.includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar', `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')}`);
+  check('Imagerie multi-sources (5 + Google en opt-in) + couches optionnelles déclarées', ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs'].every((id) => boot.imagerySources.includes(id)) && boot.imagerySources.every((id) => ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'google'].includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar', `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')}`);
   check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap'), boot.overlays.join(', '));
   check('Scène rendue (patches + triangles)', boot.patches > 50 && /M triangles/.test(boot.hud), boot.hud);
 
@@ -112,10 +112,15 @@ try {
   await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 's2cloudless-2025', null, { timeout: 15000 }).catch(() => {});
   const imgSwap = await page.evaluate(() => ({ state: window.hypermap.store.get('imagerySource'), active: window.hypermap.renderer.terrain.currentImageryId, gl: window.hypermap.renderer.gl.getError(), cached: window.hypermap.renderer.terrain.hasImagery('s2cloudless-2025') }));
   check('Changement de source d’imagerie à chaud (Sentinel-2 cloudless 2025)', imgSwap.state === 's2cloudless-2025' && imgSwap.active === 's2cloudless-2025' && imgSwap.cached && imgSwap.gl === 0, `source active : ${imgSwap.active}`);
-  await imagerySelect.selectOption('google');
-  await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'google', null, { timeout: 15000 }).catch(() => {});
-  const gSwap = await page.evaluate(() => ({ active: window.hypermap.renderer.terrain.currentImageryId, cached: window.hypermap.renderer.terrain.hasImagery('google'), gl: window.hypermap.renderer.gl.getError() }));
-  check('Source Google Satellite disponible (mosaïque locale, HD z20)', gSwap.active === 'google' && gSwap.cached && gSwap.gl === 0, `source active : ${gSwap.active}`);
+  const hasGoogle = await page.locator('[data-control="altimetry/imagerySource"] select option[value="google"]').count() > 0;
+  if (hasGoogle) {
+    await imagerySelect.selectOption('google');
+    await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'google', null, { timeout: 15000 }).catch(() => {});
+    const gSwap = await page.evaluate(() => ({ active: window.hypermap.renderer.terrain.currentImageryId, cached: window.hypermap.renderer.terrain.hasImagery('google'), gl: window.hypermap.renderer.gl.getError() }));
+    check('Source Google Satellite disponible (opt-in local, HD z20)', gSwap.active === 'google' && gSwap.cached && gSwap.gl === 0, `source active : ${gSwap.active}`);
+  } else {
+    check('Source Google Satellite disponible (opt-in local, HD z20)', true, 'opt-in absent : construire avec « npm run data:imagery -- google »');
+  }
   await imagerySelect.selectOption('esri');
   await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'esri', null, { timeout: 8000 }).catch(() => {});
 
@@ -334,6 +339,17 @@ try {
   const uhd = await page.evaluate(() => { const c = document.getElementById('gl'); const ov = document.getElementById('overlay'); return { w: c.width, h: c.height, ovW: ov.width, scale: window.hypermap.renderer.renderScale, fps: parseInt(document.getElementById('stat-fps').textContent, 10), tris: document.getElementById('stat-tris').textContent.replace(/\s+/g, ' ').trim() }; });
   check('4K : résolution interne adaptative, overlays natifs', uhd.w < 3840 && uhd.w > 2200 && uhd.ovW === 3840 && uhd.scale < 0.9, `${uhd.w}×${uhd.h} (×${uhd.scale.toFixed(2)}), overlay ${uhd.ovW}px, ${uhd.fps} FPS, ${uhd.tris}`);
   check('4K : rendu fluide (headless)', uhd.fps >= 28, `${uhd.fps} FPS`);
+
+  // Recherche intelligente : suggestions locales (accents/abréviations), sélection avec repère et caméra.
+  await page.locator('#search-input').fill('st-jean');
+  await page.waitForSelector('.search-result', { timeout: 10000 }).catch(() => {});
+  const searchState = await page.evaluate(() => ({ rows: [...document.querySelectorAll('.search-result .sr-name')].map((e) => e.textContent || ''), visible: !document.getElementById('search-results').classList.contains('hidden') }));
+  check('Recherche intelligente : suggestions locales (accents/abréviations)', searchState.visible && searchState.rows.length > 0 && searchState.rows.some((n) => /saint[- ]jean/i.test(n)), `${searchState.rows.length} suggestion(s) : ${searchState.rows.slice(0, 4).join(', ')}`);
+  const chosen = await page.evaluate(() => { const ui = window.hypermap.ui; const r = ui.searchResults[0]; return r ? { name: r.name, lon: r.lon, lat: r.lat, zoomKm: r.zoomKm } : null; });
+  await page.locator('.search-result').first().click();
+  await page.waitForTimeout(1400);
+  const searchSelected = await page.evaluate(() => { const hm = window.hypermap; const pin = hm.renderer.builtinOverlay.searchPin; const cam = hm.renderer.camera.getState(); return { pin, cam, value: document.getElementById('search-input').value, resultsHidden: document.getElementById('search-results').classList.contains('hidden') }; });
+  check('Sélection d’un résultat de recherche : caméra et repère', Boolean(chosen && searchSelected.pin && Math.abs(searchSelected.pin.lon - chosen.lon) < 1e-5 && Math.abs(searchSelected.pin.lat - chosen.lat) < 1e-5 && Math.abs(searchSelected.cam.lat - chosen.lat) < 0.25 && Math.abs(searchSelected.cam.lon - chosen.lon) < 0.35 && searchSelected.resultsHidden && searchSelected.value === chosen.name), chosen ? `${chosen.name} → repère ${searchSelected.pin?.lat?.toFixed(3)}° N, ${Math.abs(searchSelected.pin?.lon || 0).toFixed(3)}° O, caméra ${searchSelected.cam.lat.toFixed(3)}, ${searchSelected.cam.lon.toFixed(3)}` : 'aucun résultat sélectionnable');
 
   check('Aucune erreur console', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 } catch (err) {

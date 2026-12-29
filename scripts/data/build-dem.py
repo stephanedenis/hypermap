@@ -22,7 +22,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import CACHE, DATA, Progress, ensure_dir, load_region, mercator_pixel, projection, tile_range
 
-UA = {"User-Agent": "hypermap-data-builder/0.1 (relief map; contact: stephane@sdenis.com)"}
+UA = {"User-Agent": "hypermap-data-builder/0.1 (relief map; contact: +https://github.com/stephanedenis/hypermap)"}
 URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 
 

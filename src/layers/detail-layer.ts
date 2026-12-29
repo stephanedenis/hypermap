@@ -187,7 +187,7 @@ export class DetailLayer {
     const url = `/api/detail?z=${zoom}&bbox=${bbox.map((v) => v.toFixed(6)).join(',')}`;
     (async () => {
       try {
-        const res = await fetch(url, { cache: 'no-store' });
+        const res = await fetch(url);
         if (!res.ok) {
           let detail = `HTTP ${res.status}`;
           try { const j = await res.json(); if (j?.error) detail = j.error; } catch { /* ignore */ }

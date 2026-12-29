@@ -36,6 +36,7 @@ export class BuiltinOverlay {
   roadLabelsSample: string[] = [];
   probe: ProbeInfo | null = null;
   probeScreen: { x: number; y: number } | null = null;
+  searchPin: { lon: number; lat: number; name: string; kind?: string; detail?: string } | null = null;
 
   draw(ctx: CanvasRenderingContext2D, frame: OverlayFrame): void {
     const { width: w, height: h, state } = frame;
@@ -357,6 +358,36 @@ export class BuiltinOverlay {
       ctx.moveTo(x, y + 7.5); ctx.lineTo(x, y + 12);
       ctx.stroke();
       ctx.restore();
+    }
+
+    // --- Repère de recherche (dernier résultat sélectionné dans le champ de recherche)
+    if (this.searchPin) {
+      const sp = this.searchPin;
+      const pr = frame.project(sp.lon, sp.lat, 0);
+      if (pr.visible && pr.x > -40 && pr.x < w + 40 && pr.y > -40 && pr.y < h + 40) {
+        const x = pr.x, y = pr.y;
+        ctx.save();
+        ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255, 157, 60, 0.2)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, 6.6, 0, Math.PI * 2); ctx.fillStyle = '#ff9d3c'; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(8, 14, 20, 0.92)'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+        const fullText = sp.name + (sp.detail ? ` · ${sp.detail}` : '');
+        ctx.font = `650 11.5px ${FONT_STACK}`;
+        let text = fullText;
+        while (text.length > 6 && ctx.measureText(text).width > 250) text = `${text.slice(0, -2).trim()}…`;
+        const tw = ctx.measureText(text).width;
+        const boxW = tw + 18, boxH = 25;
+        const bx = Math.max(12, Math.min(w - boxW - 14, x - boxW / 2));
+        const by = Math.max(76, Math.min(h - 76 - boxH, y - 46));
+        ctx.fillStyle = 'rgba(8, 15, 23, 0.94)'; ctx.strokeStyle = 'rgba(255, 157, 60, 0.7)'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') ctx.roundRect(bx, by, boxW, boxH, 8); else ctx.rect(bx, by, boxW, boxH);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffe6c7'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(text, bx + boxW / 2, by + boxH / 2 + 0.5);
+        ctx.restore();
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      }
     }
 
     // --- Échelle graphique

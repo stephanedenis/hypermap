@@ -1,9 +1,16 @@
 # HyperMap — relief 3D du sud du Québec
 
+> **Usage local et cadre légal** — HyperMap est un logiciel libre (MIT) destiné à un **usage local et personnel**. Le dépôt
+> ne contient **aucune donnée cartographique** : les données et tuiles sont téléchargées localement et restent soumises aux
+> licences de leurs sources (OpenStreetMap ODbL, Esri, EOX CC BY-NC-SA non commercial, NASA, USGS, Données Québec,
+> HydroBASINS ; Google Satellite est une option **opt-in** strictement locale, soumise aux conditions Google Maps).
+> Lisez [`DISCLAIMER.md`](DISCLAIMER.md), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), [`SECURITY.md`](SECURITY.md)
+> et [`CONTRIBUTING.md`](CONTRIBUTING.md) avant tout usage, téléchargement ou redistribution.
+
 **HyperMap** est une application locale de cartographie 3D en relief : elle affiche le sud du Québec et les provinces
 et États voisins (Ontario, Nouveau-Brunswick, Nouvelle-Écosse, Maine, New Hampshire, Vermont, New York…) dans un cadre
 rectangulaire navigable, avec un relief exagérable de **1× à 80×**, les plans d'eau, les rivières, les routes, les
-frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, **six sources d'imagerie satellite**,
+frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, **cinq sources d'imagerie satellite (+ Google Satellite en opt-in local)**,
 les **bassins versants** et des couches optionnelles **Données Québec** (Cadastre, GRHQ, lits d'écoulement LiDAR).
 
 Le moteur est écrit à la main en **WebGL2 + TypeScript**, sans framework de rendu ni dépendance runtime. Les données
@@ -59,7 +66,7 @@ nécessaire pour utiliser l'application.
   commandes, sources et points de vue.
 - **Plugins** : architecture inspirée de l'approche « couches + sources + providers » de `gods-eye-view`, adaptée à un
   moteur local. Six plugins intégrés et trois plugins externes chargés à chaud depuis `plugins/` sans recompilation
-  (29 contrôles, 8 groupes).
+  (29 contrôles, 8 groupes), un champ de recherche intelligente.
 - **Performance** : 60 images/s en 1080p et 1440p sur la Quadro RTX 5000 de la station, 4K avec résolution interne
   adaptative (voir [Performances](#performances)), rendu 2D natif superposé, aucune bibliothèque tierce dans le bundle.
 
@@ -145,23 +152,30 @@ bassins ensuite, puis noms de routes. Les grands axes (z10/z11) apparaissent en 
 rues secondaires puis tertiaires issues des tuiles z12 s'ajoutent, en privilégiant les rues locales. L'option
 **Noms de rues** du groupe *Repères* masque ou réaffiche ces libellés sans toucher aux noms de villes.
 
-### Imagerie satellite : six sources
+### Imagerie satellite : cinq sources (+ Google Satellite en opt-in)
 
-Le sélecteur **Source d’imagerie** (groupe *Altimétrie*) commute entre six mosaïques locales construites par
-`npm run data:imagery` ; la bascule est instantanée une fois la texture chargée (cache GPU par source). Pour voir
+Le sélecteur **Source d’imagerie** (groupe *Altimétrie*) commute entre cinq mosaïques locales construites par
+`npm run data:imagery`, plus **Google Satellite** en option *opt-in* (non téléchargée par le build standard, voir ci-dessous) ; la bascule est instantanée une fois la texture chargée (cache GPU par source). Pour voir
 l’imagerie seule, désactiver *Teinte altimétrique* et *Bassins versants*.
 
 | Source | Mosaïque | Résolution / particularité | Attribution et conditions |
 |---|---|---|---|
-| **Google Satellite** *(usage local uniquement)* | z10, 1 749 tuiles | Très haute résolution ; tuiles natives disponibles jusqu’à **z20** (~0,1 m/px) en HD, y compris en zone rurale | Google, Airbus, Maxar, CNES/Airbus, USGS, AeroGRID, IGN — conditions Google Maps ; téléchargement/cache local uniquement, ne pas redistribuer |
+| **Google Satellite** *(opt-in, usage local uniquement)* | z10, 1 749 tuiles | Très haute résolution ; tuiles natives disponibles jusqu’à **z20** (~0,1 m/px) en HD, y compris en zone rurale | Google, Airbus, Maxar, CNES/Airbus, USGS, AeroGRID, IGN — conditions Google Maps ; téléchargement/cache local uniquement, ne pas redistribuer |
 | **Esri World Imagery** (défaut) | z10, 1 749 tuiles | Très haute résolution, imagerie commerciale | Esri, Maxar, Earthstar Geographics, and the GIS User Community — conditions Esri |
 | **Sentinel-2 cloudless 2025** (EOX) | z10, 1 749 tuiles | 10 m, sans nuages, millésime 2025 ; tuiles sans données complétées par Esri | Sentinel-2 cloudless 2025 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025) — CC BY-NC-SA 4.0 (usage non commercial ; licence commerciale auprès d’EOX) |
 | **Sentinel-2 cloudless 2020** (EOX) | z10, 1 749 tuiles | 10 m, sans nuages, millésime 2020 ; évolution pluriannuelle | Sentinel-2 cloudless 2020 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020) — CC BY-NC-SA 4.0 |
 | **NASA GIBS — MODIS Terra (2024-09-15)** | z9, ~460 tuiles | ~250–500 m, image quotidienne d’une journée claire (nuages résiduels, aspect naturel) | NASA EOSDIS GIBS — MODIS Terra Corrected Reflectance True Color, 2024-09-15 |
 | **USGS NAIP (États-Unis) + repli Esri** | z10, 1 749 tuiles | Orthophotos NAIP côté américain ; Esri au Québec/Canada (1 436 tuiles de repli) | USGS The National Map / NAIP ; Esri World Imagery ailleurs |
 
-Les six fichiers `data/raster/imagery-<id>.jpg` (46 Mo au total) et `imagery.json` décrivent les sources ; le manifeste
+Les fichiers `data/raster/imagery-<id>.jpg` (5 fichiers / 36 Mo, + `imagery-google.jpg` 9,9 Mo si opt-in activé) et `imagery.json` décrivent les sources ; le manifeste
 et le pied de page reprennent les attributions.
+
+**Google Satellite (opt-in local uniquement).** Le build standard ne télécharge pas Google : la source porte `optIn: true` dans `config/region.json` et est ignorée par `npm run data:build`. Pour l’activer explicitement sur votre poste, après avoir vérifié et accepté les [conditions Google Maps](https://developers.google.com/maps/terms) pour un usage **strictement local et personnel** :
+```bash
+npm run data:imagery -- google
+npm run data:build -- manifest verify
+```
+Aucune tuile Google n’est incluse dans le dépôt ; le cache local (`cache/hd-tiles/google/`) reste chez vous et ne doit pas être redistribué ni utilisé pour un service public/commercial.
 
 **Imagerie à résolution maximale (tuiles natives).** Dès que la caméra est à ≤ 140 km et que « Imagerie haute
 résolution » est activée, le client télécharge les **tuiles natives Web Mercator** de la source via le proxy local
@@ -237,6 +251,28 @@ tant qu’elles sont désactivées.
 |---|---|---|
 | ![Cadastre](docs/screenshots/cadastre.jpg) | ![LiDAR](docs/screenshots/lidar.jpg) | ![GRHQ](docs/screenshots/grhq.jpg) |
 
+### Recherche intelligente (adresses et lieux)
+
+Un champ **« Rechercher une adresse, un lieu… »** est placé en haut de la barre latérale :
+
+- **Suggestions locales instantanées** (hors-ligne) sur la toponymie complète : villes/villages/lieux-dits, rues
+  (23 367 libellés regroupés par nom), lacs/rivières, montagnes/collines. La recherche normalise accents, apostrophes,
+  tirets et développe les abréviations courantes (`st` → saint, `boul` → boulevard, `mt` → mont, `rte` → route…),
+  accepte les préfixes de mots et une petite faute de frappe ; les résultats sont classés par pertinence, type et
+  population/proximité. Exemples : `st-jean`, `mont tremblant`, `boul st-laurent`, `lac st-jean`.
+- **Adresses et lieux géocodés** via **Nominatim (OpenStreetMap)** quand le service est joignable : requête limitée à
+  6 résultats, User-Agent identifiable, délai minimal de 1,1 s entre requêtes et **cache disque dans `cache/search/`**
+  (une recherche déjà effectuée reste disponible hors-ligne). Exemple d’adresse : `363 rue Saint-Joseph est Québec`.
+- **Sélection d’un résultat** (clic, ↑/↓ + Entrée) : la caméra vole vers le lieu, un **repère** orange avec étiquette est
+  dessiné sur la carte, et l’URL (permalien) suit la nouvelle vue. Navigation clavier (↑/↓, Entrée, Échap), bouton × pour
+  effacer le champ et le repère.
+- **API** : `GET /api/search?q=…&lat=…&lon=…&online=0|1` (résultats locaux immédiats avec `online=0`, fusion adresses en
+  ligne avec `online=1`) ; service `server/search-proxy.mjs` ; le panneau 💾 du cache compte la catégorie `search`.
+- **Hors-ligne** : les suggestions locales fonctionnent sans Internet ; les recherches d’adresses déjà effectuées
+  proviennent du cache `cache/search/` ; en cas d’indisponibilité de Nominatim, un pied de liste l’indique et seuls les
+  résultats locaux sont affichés. L’usage de Nominatim doit respecter sa
+  [politique d’usage](https://operations.osmfoundation.org/policies/nominatim/) (pas d’extraction massive, cache autorisé).
+
 ### Toponymie complète : villes, montagnes, collines, lacs et rivières
 
 Les libellés ne se limitent plus aux 900 lieux / 600 sommets des packs vectoriels : `scripts/fetch-toponyms.mjs`
@@ -269,11 +305,20 @@ HyperMap est conçue pour un **usage local autonome**. Deux dossiers sont ignor�
 | Dossier | Contenu | Rôle |
 |---|---|---|
 | **`data/`** | MNT, 6 mosaïques d’imagerie, vecteurs z6–z11, masque d’eau, bassins, noms de rues, toponymie (10,3 Mo), manifeste | **Données de base entièrement locales** : la carte, le relief, les frontières, les villes/villages, les montagnes/collines, les lacs/rivières et les noms de rues fonctionnent **sans Internet** |
-| **`cache/`** | `hd-tiles/` (Google/Esri/Sentinel-2), `overlays/` (Cadastre, GRHQ, LiDAR), `detail/` (tuiles z12–z14), `lots/` (fiches de lots) | **Cache local à la demande** : tout ce qui est consulté une fois est conservé sur disque et re-servi sans Internet ; dossier surchargeable par `HYPERMAP_CACHE_DIR` |
+| **`cache/`** | `hd-tiles/` (Google/Esri/Sentinel-2), `overlays/` (Cadastre, GRHQ, LiDAR), `detail/` (tuiles z12–z14), `lots/` (fiches de lots), `search/` (adresses Nominatim) | **Cache local à la demande** : tout ce qui est consulté une fois est conservé sur disque et re-servi sans Internet ; dossier surchargeable par `HYPERMAP_CACHE_DIR` |
 
-Le dossier `cache/` est créé automatiquement par le serveur (proxy d’overlays, tuiles HD, détail, fiches de lots) ;
-l’interface n’a plus besoin du réseau pour les données de base, et les couches optionnelles/détail/HD fonctionnent
-hors-ligne pour les zones déjà consultées ou préchargées. Un clic sur le bouton **💾** de la barre supérieure ouvre le
+Le dossier `cache/` est créé automatiquement par le serveur (proxy d’overlays, tuiles HD, détail, fiches de lots,
+recherches) ; l’interface n’a plus besoin du réseau pour les données de base, et les couches optionnelles/détail/HD
+fonctionnent hors-ligne pour les zones déjà consultées ou préchargées.
+
+**Le cache est toujours prioritaire, même quand Internet est disponible** : le serveur lit d’abord le disque (images
+WMS/ArcGIS, tuiles HD, tuiles z12–z14, fiches de lots, recherches Nominatim) et ne contacte l’amont qu’en cas de miss.
+Côté navigateur, les retours sur un lieu déjà visité sont **instantanés** dans la session grâce à des caches mémoire :
+mosaïques HD conservées (LRU, avec réutilisation d’une mosaïque couvrant la vue), textures des couches Données Québec
+réutilisées par emprise (LRU par couche), réponses `/api/detail` gardées en mémoire côté serveur et en cache HTTP
+(`Cache-Control: private, max-age=3600`), tuiles HD en cache HTTP 24 h et **mosaïques HD assemblées conservées dans
+Cache Storage** (`hypermap-hd-v1`, jusqu’à 24 entrées) pour accélérer les rechargements. Seul un rechargement complet
+de l’application reprend le démarrage normal (manifeste, MNT, vecteurs de base). Un clic sur le bouton **💾** de la barre supérieure ouvre le
 panneau **Cache local et mode hors-ligne** (chemin, taille, nombre de fichiers par catégorie, état en ligne/hors-ligne) ;
 un badge **« Hors-ligne · cache local »** apparaît automatiquement quand le navigateur perd la connexion.
 
@@ -499,16 +544,16 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 35 tests unitaires Vitest
+npm test             # 38 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 49 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 51 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
 Le test e2e vérifie notamment : WebGL2 matériel, chargement des 9 plugins (29 contrôles), des 23 367 noms de rues, des
-6 sources d’imagerie (dont Google Satellite), du cache local (`/api/cache/stats` + panneau 💾) et de la fiche de lot
-cadastral au clic, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
+5 sources d’imagerie (+ Google opt-in si construit), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
+lot cadastral au clic et de la recherche intelligente (suggestions locales, sélection avec repère et caméra), exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
 clic droit = orbite, zoom vers le curseur, apparition sans chevauchement des noms de villes et de rues, **priorité des
 villes/villages sur les noms de rues**, option « Noms de rues » désactivable, préréglage Gaspésie avec bascule z11,
 boussole, boutons + / −, bascule 2D/3D, clavier, contrôles des plugins, exagération 60×, export PNG téléchargé, API et
@@ -598,6 +643,26 @@ docs/           captures d'écran
 AGENTS.md       instructions agents / mémoire du workspace DSH
 ```
 
+## Cadre légal, licences et partage
+
+Le dépôt GitHub est **public** pour partager le code, mais il ne contient **aucune donnée ni cache** (`data/`, `cache/`,
+`dist/`, `.venv/`, `node_modules/` sont ignorés). Avant tout clone, exécution, téléchargement de données ou contribution :
+
+| Document | Portée |
+|---|---|
+| [`LICENSE`](LICENSE) | Licence **MIT** du code et de la documentation rédigés par les auteurs ; les données tierces n'en relèvent pas |
+| [`DISCLAIMER.md`](DISCLAIMER.md) | Avertissement légal, absence de garantie, limitation de responsabilité, non-affiliation, usage acceptable et prévention des abus, droit applicable (Québec/Canada) |
+| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Attributions, licences et conditions de toutes les données/services tiers (OSM ODbL, Nominatim, Esri, Google opt-in, EOX CC BY-NC-SA, NASA, USGS, Données Québec, HydroBASINS, bibliothèques) |
+| [`SECURITY.md`](SECURITY.md) | Modèle de sécurité du serveur local, signalement privé des vulnérabilités, usage responsable |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Règles de contribution : pas de données/secrets dans Git, respect des licences et limites, contributions sous MIT |
+
+Garde-fous intégrés : serveur lié par défaut à `127.0.0.1`, refus des requêtes d’API cross-origin, absence d’en-têtes
+CORS permissifs, Google Satellite en opt-in (ignorée par le build standard, aucune tuile dans le dépôt), Nominatim
+limité (1,1 s entre requêtes, cache local, User-Agent identifiable), caches locaux pour éviter les appels répétés,
+attributions affichées dans l’interface. Ne pas exposer publiquement le serveur local ni utiliser le logiciel comme
+service de géocodage ou de redistribution de données. Pour tout signalement : issues ou avis de sécurité privé du dépôt
+<https://github.com/stephanedenis/hypermap>.
+
 ## Sources, attributions et licences des données
 
 - **Relief** : Terrain Tiles (Terrarium) — AWS Open Data / Mapzen, dérivés de plusieurs jeux d'altitude ouverts.
@@ -609,8 +674,9 @@ AGENTS.md       instructions agents / mémoire du workspace DSH
 - **Données Québec (couches optionnelles)** : © Gouvernement du Québec — Cadastre du Québec (lots rénovés, ministère
   de l’Énergie et des Ressources naturelles / MERN) ; Géobase du réseau hydrographique du Québec (GRHQ, MRNF/MELCCFP) ;
   lits d’écoulement potentiels issus du LiDAR (MRNF).
-- **Vecteurs et toponymie** : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap (données OSM sous ODbL ; les
-  noms de villes/villages, montagnes/collines, lacs/rivières proviennent d’Overpass/OSM).
+- **Vecteurs, toponymie et recherche** : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap, Nominatim (données
+  OSM sous ODbL ; les noms de villes/villages, montagnes/collines, lacs/rivières proviennent d’Overpass/OSM ; Nominatim
+  est utilisé selon sa politique d’usage, avec cache local).
 - **Bassins versants** : HydroBASINS v1c — WWF / HydroSHEDS (niveau 6).
 
 Le code de l'application est publié sous licence MIT (voir [`LICENSE`](LICENSE)) ; cette licence ne couvre pas les

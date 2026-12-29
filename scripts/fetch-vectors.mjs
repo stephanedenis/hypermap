@@ -12,7 +12,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const region = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/region.json'), 'utf8'));
 const CACHE = path.join(ROOT, 'data/cache/vector');
 const OUT = path.join(ROOT, 'data/vectors');
-const UA = 'hypermap-data-builder/0.1 (relief map; contact: stephane@sdenis.com)';
+const UA = 'hypermap-data-builder/0.1 (relief map; contact: +https://github.com/stephanedenis/hypermap)';
 
 const WORLD = new URL('https://tiles.openfreemap.org/planet');
 const { west: WEST, south: SOUTH, east: EAST, north: NORTH } = region.bbox;
