@@ -59,6 +59,8 @@ Sources consultées :
 - Le cache local (`cache/`, ignoré par Git) stocke ce modèle plus riche qu’une tuile photo ; il est conçu pour être
   complété par des millésimes/scènes supplémentaires et des embeddings IA sans réécrire les tuiles.
 
+Approvisionnement continu (couverture HD, découverte STAC Sentinel-2 datée, priorités de détection, catalogue de sources) : voir `docs/SOURCE_STRATEGY.md` et `npm run sources:plan`.
+
 ## 5. Matériel local vérifié (29 décembre 2026)
 
 | Ressource | État constaté |

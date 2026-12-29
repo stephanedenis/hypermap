@@ -42,12 +42,13 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 59 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 60 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
 | `npm run imagery:fuse -- ortho --bbox O,S,E,N [--sources esri] [--name nom] [--publish] [--repo ../hypermap-tiles --seasons real,summer,autumn,winter,spring]` | Assemble une orthomosaïque fine depuis les tuiles HD en cache (vignettage radial par tuile, recalage corrélation de phase, harmonisation couleur, nuages/raccords fondus) ; `--publish` alimente `cache/hd-tiles/fusion/` (source HD `fusion`) |
 | `npm run imagery:fuse:selftest` | Autotest Python : vignettage synthétique, recalage sous-pixel, harmonisation couleur |
+| `npm run sources:plan` | Audit de couverture HD + découverte STAC Sentinel-2 datée + priorités de détection d’objets (`cache/source-plan/`) |
 | `npm run season:model` | Construit le cache de modèle de scène multi-années `cache/season-model/` (20 canaux par cellule) pour la future reconstitution saisonnière IA |
 | `npm run data:lake-altitudes` | Enrichit `data/labels/toponyms.json` avec l’altitude `altM` des lacs (OSM `ele` ou MNT local) |
 | `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut rues z12, toponymie, rails, lignes électriques) |
@@ -63,7 +64,7 @@ src/
   main.ts                  point d'entrée : manifeste → Store → Renderer → PluginHost → AppUI → boucle
   plugin-api.ts            contrat public des plugins (API, contrôles, overlays, commandes, sources)
   types.ts                 types partagés + DEFAULT_STATE
-  core/                    store réactif, PluginHost, caméra orbitale, maths matricielles, permalien (permalink.ts), registre des calques (layers.ts)
+  core/                    store réactif, PluginHost, caméra orbitale, maths matricielles, permalien (permalink.ts), registre des calques (layers.ts), échelle d’exagération (exag-scale.ts)
   engine/renderer.ts       WebGL2, boucle, LOD vectoriel, picking, entrées, résolution adaptative
   engine/gl.ts             compilation shaders, textures, blending, direction du soleil
   layers/terrain-layer.ts  heightmap GPU R16F + normales RG8 + imagerie + bassin + masque d'eau ; quadtree LOD
@@ -92,7 +93,7 @@ server/env.mjs             chargement local de .env (ignoré, valeurs jamais jou
 scripts/cache.mjs          CLI cache:stats / cache:preload (Chrome headless) / cache:clear
 server/detail-proxy.mjs    tuiles OpenFreeMap z12–z14 → rues, rails, sentiers, ruisseaux, eau, bâtiments 3D, libellés (/api/detail)
 data/                      données de base locales, généré, ignoré par Git
-cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, overlays, detail, lots, search, gev, realty, season-model), ignoré par Git
+cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, overlays, detail, lots, search, gev, realty, season-model, source-plan), ignoré par Git
 ```
 
 ### Invariants et pièges à connaître
@@ -272,6 +273,13 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   fond/scène 3D/habillage 2D affichées haut → bas, glisser-déposer intra-stade, ↑/↓, curseurs d’opacité, bouton
   Réinitialiser. `tests/unit/layers.test.ts` et le contrôle e2e « Calques & transparence » valident le tout ; ne pas
   casser le contrat de stade (fond toujours dessous, 2D toujours dessus).
+- **Approvisionnement images et détection d’objets** : `scripts/data/plan_sources.py` (`npm run sources:plan`)
+  écrit `cache/source-plan/{plan,sentinel2-scenes,priority}.json` : audit de couverture HD z≥16 (grille 64×32),
+  dépôt privé, mosaïques, modèle de scène ; découverte STAC légère (métadonnées seulement, Planetary Computer
+  Sentinel-2 L2A, 24 mois, nuages <25 %, date/heure/soleil/nuages) ; priorités de détection par classe dérivées du
+  modèle de scène. Catalogue des sources ouvertes/commerciales, droits, cadence, boucle d’acquisition continue,
+  cibles/modèles de détection et garde-fous : `docs/SOURCE_STRATEGY.md`. Ne jamais télécharger massivement sans
+  accord ni publier Google/données tierces ; cache `source-plan` ignoré par Git.
 - **Saisonnalité : reconstitution IA (pas un filtre)** : le filtre saisonnier par shader (`season`, `uSeason`,
   contrôle `altimetry/season`, captures automne/hiver) a été **retiré** ; ne pas le réintroduire comme
   « apparence saisonnière ». La cible est une reconstitution IA multi-sources/multi-années décrite dans
@@ -363,6 +371,7 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 |---|---|---|---|
 | MNT 8192×4096, z11 Terrarium | AWS Open Data / Mapzen | `scripts/data/build-dem.py` | `data/dem/height.f16`, `normal.bin`, `meta.json` |
 | Imagerie 8192×4096 (5 sources + Google opt-in + fusion) | Google Satellite z10 ; Esri World Imagery z10 ; EOX Sentinel-2 cloudless 2025/2020 z10 ; NASA GIBS MODIS Terra 2024-09-15 z9 ; USGS NAIP z10 ; fusion dérivée | `scripts/data/build-imagery.py` + `fuse_imagery.py base` | `data/raster/imagery-<id>.jpg`, `imagery-fusion.jpg`, `imagery.json`, `imagery-fusion.json` |
+| Plan sources & détection | Cache HD, dépôt privé, STAC Sentinel-2, modèle de scène | `scripts/data/plan_sources.py` (`npm run sources:plan`) | `cache/source-plan/plan.json`, `sentinel2-scenes.json`, `priority.json` |
 | Modèle de scène saisonnier multi-années | Mosaïques 2020/2025/GIBS/Esri/Google local, MNT, masque d'eau | `scripts/data/build_season_model.py` (`npm run season:model`) | `cache/season-model/season-model.npz` (20 canaux float16) + `index.json` |
 | Orthomosaïque fine locale | tuiles HD en cache | `fuse_imagery.py ortho [--publish]` | `data/ortho/*` + `cache/hd-tiles/fusion/<z>/` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
@@ -388,13 +397,13 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 
 ## Tests et vérification
 
-- `npm test` : 47 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
+- `npm test` : 49 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
   OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, aspect en degrés, URL WMS/ArcGIS, HD et
   tuiles natives ; cache local : racine/env, sous-dossiers, statistiques ; recherche : normalisation, abréviations,
-  score ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
+  score ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 59 points
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 60 points
   (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques réordonnables/opacité, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,

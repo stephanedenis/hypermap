@@ -4,6 +4,7 @@ import type { HypermapRenderer, FrameStats } from '../engine/renderer';
 import type { AppState, CameraPreset, Manifest, ProbeInfo } from '../types';
 import type { ControlButton, RegisteredControl } from '../plugin-api';
 import { formatNumberFr } from '../core/math';
+import { exagFromSlider, sliderFromExag } from '../core/exag-scale';
 import { DEFAULT_LAYER_ORDER, LAYERS, TERRAIN_LAYERS, WEBGL_LAYERS, OVERLAY_LAYERS, layerStageLabel, layersOfStage, moveLayerInStage, moveLayerRelative, parseLayerOrder, type LayerSpec, type LayerStage } from '../core/layers';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
@@ -56,7 +57,7 @@ export class AppUI {
 
   private bindStaticControls(): void {
     const range = $<HTMLInputElement>('exag-range');
-    range.addEventListener('input', () => this.store.set('exaggeration', Number(range.value)));
+    range.addEventListener('input', () => this.store.set('exaggeration', exagFromSlider(Number(range.value))));
     const quick = $('exag-presets');
     quick.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-exag]') as HTMLButtonElement | null;
@@ -468,7 +469,8 @@ export class AppUI {
     const exag = this.store.get('exaggeration');
     $('exag-value').textContent = formatExag(exag);
     const range = $<HTMLInputElement>('exag-range');
-    if (document.activeElement !== range || Math.abs(Number(range.value) - exag) > 1e-9) range.value = String(exag);
+    const sliderValue = sliderFromExag(exag);
+    if (document.activeElement !== range || Math.abs(Number(range.value) - sliderValue) > 0) range.value = String(sliderValue);
     for (const btn of document.querySelectorAll<HTMLButtonElement>('#exag-presets button')) btn.classList.toggle('active', Math.abs(Number(btn.dataset.exag) - exag) < 1e-6);
     const rot = Boolean(this.store.get('autoRotate'));
     $('btn-rotate').classList.toggle('active', rot);

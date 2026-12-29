@@ -495,6 +495,7 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Donnée | Source | Traitement | Sortie |
 |---|---|---|---|
 | Relief | Terrain Tiles (Terrarium) z11, AWS Open Data / Mapzen — 6 784 tuiles | Mosaïque, rééchantillonnage bilinéaire, normales RG8, float16 | `data/dem/height.f16` (67 Mo), `normal.bin` (67 Mo), `meta.json` |
+| Plan d’approvisionnement images/détection | Cache HD, dépôt privé, STAC Sentinel-2 L2A, modèle de scène | `scripts/data/plan_sources.py` (`npm run sources:plan`) | `cache/source-plan/plan.json`, `sentinel2-scenes.json`, `priority.json` |
 | Imagerie (6 sources + `fusion`) | Google Satellite z10, Esri World Imagery z10, EOX Sentinel-2 cloudless 2025 et 2020 z10, NASA GIBS MODIS Terra 2024-09-15 z9, USGS NAIP z10 ; fusion dérivée des bases disponibles | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud, repli Esri ; fusion qualité/netteté/nuages/couleur | `data/raster/imagery-<id>.jpg`, `imagery-fusion.jpg`, `imagery.json`, `imagery-fusion.json` |
 | Orthomosaïque fine depuis cache | tuiles HD en cache (`cache/hd-tiles/<source>/<z>/<x>_<y>.jpg`) | `scripts/data/fuse_imagery.py ortho [--repo ../hypermap-tiles --seasons …]` | `data/ortho/<nom>.jpg` + `.jgw` + `.json` ; `cache/hd-tiles/fusion/` ; dépôt privé `tiles/<saison>/<z>/…` + métadonnées inférées (quadtree reconstruit dynamiquement) |
 | Vecteurs | OpenFreeMap / OpenMapTiles / OpenStreetMap, z6 à z11 | Découpage MVT, simplification Douglas-Peucker (0,1 km à z11 pour l'eau), filtrage des petits plans d'eau, rubans, lieux, sommets, noms de routes (z10/z11) | `data/vectors/z6..z11.hmpk` (2,9 Mo à 190 Mo) |
@@ -565,10 +566,10 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 47 tests unitaires Vitest
+npm test             # 49 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 59 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 60 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
@@ -661,7 +662,7 @@ scripts/        pipeline de données, cache.mjs (stats/préchargement), tests e2
 server/         serveur local + overlay-proxy.mjs (WMS/ArcGIS + tuiles HD + fiche lot), detail-proxy.mjs, cache-store.mjs
 cache/          cache local hors-ligne (tuiles HD, couches DQ, détail, lots) — ignoré par Git
 tests/          tests unitaires Vitest
-docs/           captures d'écran, spécifications (LAYERS.md, IMAGERY_FUSION.md, SEASONAL_AI.md, …)
+docs/           captures d'écran, spécifications (LAYERS.md, IMAGERY_FUSION.md, SEASONAL_AI.md, SOURCE_STRATEGY.md, …)
 AGENTS.md       instructions agents / mémoire du workspace DSH
 ```
 

@@ -263,11 +263,30 @@ try {
   const miniOff = await page.evaluate(() => window.hypermap.store.get('minimap') === false);
   check('Contrôles de plugins fonctionnels', basinsOff && gratOn && sun[0] === 100 && sun[1] === 20 && miniOff, `bassins=${!basinsOff}, graticule=${gratOn}, soleil=${sun.join('/')}, mini=${!miniOff}`);
 
-  // Exagération extrême : slider DOM → store → rendu.
-  await page.evaluate(() => { const r = document.getElementById('exag-range'); r.value = '60'; r.dispatchEvent(new Event('input', { bubbles: true })); });
+  // Échelle non linéaire : centre (500/1000) = 5×, extrémités 1× et 80×.
+  const exagScale = await page.evaluate(() => {
+    const r = document.getElementById('exag-range');
+    const read = () => window.hypermap.store.get('exaggeration');
+    const setSlider = (v) => { r.value = String(v); r.dispatchEvent(new Event('input', { bubbles: true })); };
+    setSlider(500); const center = read();
+    setSlider(0); const min = read();
+    setSlider(1000); const max = read();
+    setSlider(750); const rightQuarter = read();
+    return { min: r.min, max: r.max, center, minVal: min, maxVal: max, rightQuarter, labels: [...document.querySelectorAll('.exag-scale span')].map((s) => s.textContent) };
+  });
+  const exagNonLinear = await page.evaluate(() => {
+    const r = document.getElementById('exag-range');
+    r.value = '500'; r.dispatchEvent(new Event('input', { bubbles: true }));
+    return window.hypermap.store.get('exaggeration');
+  });
+  check('Échelle d’exagération non linéaire avec 5× au centre', Boolean(exagScale.min === '0' && exagScale.max === '1000' && exagScale.center === 5 && exagNonLinear === 5 && exagScale.minVal === 1 && exagScale.maxVal === 80 && Math.abs(exagScale.rightQuarter - 20) < 0.2 && exagScale.labels.includes('5×')), `curseur 0/500/1000 → ${exagScale.minVal}× / ${exagScale.center}× / ${exagScale.maxVal}× ; repères ${exagScale.labels.join(', ')}`);
+
+  // Exagération extrême : slider DOM (948/1000 ≈ 60×) → store → rendu.
+  await page.evaluate(() => { const r = document.getElementById('exag-range'); r.value = '948'; r.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.waitForTimeout(2200);
   const exag = await page.evaluate(() => ({ value: window.hypermap.store.get('exaggeration'), label: document.getElementById('exag-value').textContent, glError: window.hypermap.renderer.gl.getError(), fps: parseInt(document.getElementById('stat-fps').textContent, 10), tris: document.getElementById('stat-tris').textContent }));
-  check('Exagération poussée à 60× sans erreur', exag.value === 60 && exag.label.includes('60') && exag.glError === 0, `FPS ${exag.fps}, ${exag.tris}`);
+  check('Exagération poussée à 60× sans erreur', Math.abs(exag.value - 60) < 0.2 && exag.label.includes('60') && exag.glError === 0, `valeur ${exag.value}×, FPS ${exag.fps}, ${exag.tris}`);
+  await page.evaluate(() => window.hypermap.store.set('exaggeration', 6));
 
   // Capture téléchargée.
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('#btn-shot').click()]);

@@ -33,7 +33,8 @@
     "imagery:fuse:base": "node scripts/py.mjs scripts/data/fuse_imagery.py base",
     "imagery:fuse:selftest": "node scripts/py.mjs scripts/data/fuse_imagery.py --selftest",
     "data:lake-altitudes": "node scripts/lib/lake-altitudes.mjs",
-    "season:model": "node scripts/py.mjs scripts/data/build_season_model.py"
+    "season:model": "node scripts/py.mjs scripts/data/build_season_model.py",
+    "sources:plan": "node scripts/py.mjs scripts/data/plan_sources.py"
   },
   "devDependencies": {
     "@mapbox/vector-tile": "^3.0.0",
