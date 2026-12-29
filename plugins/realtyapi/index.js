@@ -62,7 +62,7 @@ export default {
     api.controls.add({ id: 'realty-beds', label: 'Chambres (minimum)', type: 'select', order: 6, options: [{ value: '', label: 'Toutes' }, { value: '1+', label: '1+' }, { value: '2+', label: '2+' }, { value: '3+', label: '3+' }, { value: '4+', label: '4+' }], get: () => String(api.state.get('realtyBeds') || ''), set: (v) => api.state.set('realtyBeds', v) });
     api.controls.add({ id: 'realty-max-price', label: 'Prix maximal', type: 'select', order: 7, options: [{ value: '', label: 'Tous' }, { value: '300000', label: '300 000 $' }, { value: '500000', label: '500 000 $' }, { value: '750000', label: '750 000 $' }, { value: '1000000', label: '1 M$' }, { value: '1500000', label: '1,5 M$' }, { value: '2000000', label: '2 M$' }, { value: '5000000', label: '5 M$' }], get: () => String(api.state.get('realtyMaxPrice') || ''), set: (v) => api.state.set('realtyMaxPrice', v) });
     api.controls.add({ id: 'realty-refresh', label: 'Mise à jour', type: 'buttons', order: 8, hint: 'Relancer une recherche (consomme 1 crédit RealtyAPI ; les recherches identiques sont sinon servies par le cache local)', buttons: [{ id: 'realty-force-refresh', label: 'Rafraîchir les annonces', title: 'Forcer une nouvelle requête RealtyAPI', onClick: () => { forceNext = true; lastAttempt = 0; error = null; } }] });
-    api.controls.add({ id: 'realty-note', label: 'RealtyAPI — clé et crédits', type: 'note', order: 9, text: 'Clé REALTYAPI_KEY requise côté serveur (fichier .env ignoré par Git ou variable d’environnement). Chaque recherche ou fiche détaillée consomme 1 crédit ; les résultats sont mis en cache local (recherche 10 min, détails 60 min). RealtyAPI est un service non officiel, non affilié à Centris.ca ni Realtor.ca.' });
+    api.controls.add({ id: 'realty-note', label: 'RealtyAPI — clé et crédits', type: 'note', order: 9, text: 'Clé REALTYAPI_KEY configurable dans le menu 🔑 (Clés API, stockée côté serveur dans .env ignoré par Git). Chaque recherche ou fiche détaillée consomme 1 crédit ; les résultats sont mis en cache local (recherche 10 min, détails 60 min). RealtyAPI est un service non officiel, non affilié à Centris.ca ni Realtor.ca.' });
 
     // ---------------------------------------------------------------- DOM (fiche annonce)
     const injectStyle = () => {
@@ -153,8 +153,10 @@ export default {
       if (best) { selectedId = best.listing.id; void openListing(best.listing); }
     };
     const onKey = (ev) => { if (ev.key === 'Escape' && modal && !modal.classList.contains('hidden')) closeModal(); };
+    const onKeysUpdated = () => { status = null; statusCheckedAt = 0; error = null; lastAttempt = 0; loadedSig = ''; attemptedSig = ''; pendingSig = ''; pendingSince = performance.now(); };
     window.addEventListener('hypermap:map-click', onMapClick);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('hypermap:keys-updated', onKeysUpdated);
 
     // ---------------------------------------------------------------- rendu overlay
     const ensureStatus = async () => {
@@ -272,6 +274,7 @@ export default {
       disposed = true;
       window.removeEventListener('hypermap:map-click', onMapClick);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('hypermap:keys-updated', onKeysUpdated);
       modal?.remove(); modal = null;
       styleEl?.remove(); styleEl = null;
     };

@@ -55,7 +55,7 @@ for (const z of manifest.vectors.zooms) {
   if (z.zoom >= 10) ok(Array.isArray(pack.meta.roadLabels) && pack.meta.roadLabels.length > 0, `noms de routes absents dans ${z.url}`);
 }
 
-for (const key of ['railways', 'powerLines']) {
+for (const key of ['railways', 'powerLines', 'bridges']) {
   if (!manifest[key]) continue;
   const f = fileFor(manifest[key].url);
   ok(fs.existsSync(f) && fs.statSync(f).size > 10000, `${key}: fichier absent ou trop petit`);

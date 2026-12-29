@@ -25,6 +25,8 @@ licences tierces ou aux présentes conditions.
 
 - Gardez le serveur sur `127.0.0.1` ; ne définissez pas `HYPERMAP_HOST=0.0.0.0` sans protection.
 - Protégez/vérifiez les dossiers `data/` et `cache/` (données tierces soumises à leurs licences ; ne pas les publier).
+- Utilisez de préférence le menu **🔑 Clés API** (ou `.env`, ignoré par Git, permissions 600) pour vos clés
+  (`REALTYAPI_KEY`, `FIRMS_MAP_KEY`) : elles restent côté serveur, ne sont jamais renvoyées au navigateur ni journalisées.
 - Ne committez jamais de secrets, de clés ou de données personnelles ; le dépôt public ne doit contenir que du code et
   de la documentation.
 - Respectez les conditions des services tiers (Google opt-in local uniquement, Nominatim 1 req/s + cache, EOX non

@@ -212,7 +212,7 @@ export class HypermapRenderer {
     this.hdLayer.init(gl, domainDegrees, overlayInfo.hdImagery ?? { sources: [], maxDistanceKm: 140 }, notifyData);
     this.detailLayer.init(gl, { ...domainDegrees, kLon: this.domain.kLon, kLat: this.domain.kLat, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
     this.networksLayer.init(gl, { ...domainDegrees, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
-    await this.networksLayer.load({ railways: m.railways?.url, powerLines: m.powerLines?.url }).catch(() => {});
+    await this.networksLayer.load({ railways: m.railways?.url, powerLines: m.powerLines?.url, bridges: m.bridges?.url }).catch(() => {});
     this.overlayDirty = true;
 
     this.builtinOverlay.getVectorMeta = () => {

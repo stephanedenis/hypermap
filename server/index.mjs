@@ -12,6 +12,7 @@ import { handleDetailApi } from './detail-proxy.mjs';
 import { handleSearchApi } from './search-proxy.mjs';
 import { handleGevApi } from './gev-proxy.mjs';
 import { handleRealtyApi } from './realty-proxy.mjs';
+import { handleConfigApi } from './config-proxy.mjs';
 import { loadDotEnv } from './env.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -139,9 +140,9 @@ const server = http.createServer((req, res) => {
       return;
     }
   }
-  if (urlPath.startsWith('/api/overlay') || urlPath.startsWith('/api/imagery-hd') || urlPath.startsWith('/api/imagery-tile') || urlPath === '/api/detail' || urlPath.startsWith('/api/cache') || urlPath.startsWith('/api/cadastre') || urlPath === '/api/search' || urlPath.startsWith('/api/gev/') || urlPath.startsWith('/api/realty')) {
+  if (urlPath.startsWith('/api/overlay') || urlPath.startsWith('/api/imagery-hd') || urlPath.startsWith('/api/imagery-tile') || urlPath === '/api/detail' || urlPath.startsWith('/api/cache') || urlPath.startsWith('/api/cadastre') || urlPath === '/api/search' || urlPath.startsWith('/api/gev/') || urlPath.startsWith('/api/realty') || urlPath.startsWith('/api/config/')) {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    const handler = urlPath === '/api/detail' ? handleDetailApi : urlPath === '/api/search' ? handleSearchApi : urlPath.startsWith('/api/gev/') ? handleGevApi : urlPath.startsWith('/api/realty') ? handleRealtyApi : handleOverlayApi;
+    const handler = urlPath === '/api/detail' ? handleDetailApi : urlPath === '/api/search' ? handleSearchApi : urlPath.startsWith('/api/gev/') ? handleGevApi : urlPath.startsWith('/api/realty') ? handleRealtyApi : urlPath.startsWith('/api/config/') ? handleConfigApi : handleOverlayApi;
     handler(req, res, urlObj, ROOT).catch((err) => {
       console.error('[api données]', err);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });

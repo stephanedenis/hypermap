@@ -70,6 +70,16 @@ export class AppUI {
     $('btn-licenses').addEventListener('click', () => void this.toggleLicensesPanel());
     $('licenses-close').addEventListener('click', () => this.closeLicensesPanel());
     $('licenses-panel').addEventListener('click', (e) => { if (e.target === $('licenses-panel')) this.closeLicensesPanel(); });
+    $('btn-keys').addEventListener('click', () => void this.toggleKeysPanel());
+    $('keys-close').addEventListener('click', () => this.closeKeysPanel());
+    $('keys-panel').addEventListener('click', (e) => { if (e.target === $('keys-panel')) this.closeKeysPanel(); });
+    $('keys-content').addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('.keys-btn') as HTMLElement | null;
+      if (!btn) return;
+      const id = btn.dataset.key || '';
+      if (btn.dataset.action === 'save') void this.saveApiKey(id);
+      else if (btn.dataset.action === 'clear') void this.clearApiKey(id);
+    });
     window.addEventListener('hypermap:open-licenses', () => void this.openLicensesPanel());
     $('lot-close').addEventListener('click', () => this.hideLotCard());
     const searchInput = $<HTMLInputElement>('search-input');
@@ -484,6 +494,84 @@ export class AppUI {
   private updateOfflineBadge(): void {
     const badge = document.getElementById('offline-badge');
     if (badge) badge.classList.toggle('hidden', navigator.onLine !== false);
+  }
+
+  private closeKeysPanel(): void { $('keys-panel').classList.add('hidden'); }
+
+  private async toggleKeysPanel(): Promise<void> {
+    const panel = $('keys-panel');
+    if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
+    await this.openKeysPanel();
+  }
+
+  private async openKeysPanel(): Promise<void> {
+    const panel = $('keys-panel');
+    panel.classList.remove('hidden');
+    await this.refreshKeysPanel();
+  }
+
+  private renderKeysPanel(data: any): void {
+    const content = $('keys-content');
+    const keys = Array.isArray(data?.keys) ? data.keys : [];
+    const rows = keys.map((k: any) => {
+      const on = Boolean(k.configured);
+      const src = k.source === 'file' ? 'fichier .env local' : k.source === 'env' ? 'variable d’environnement' : '';
+      const link = k.url ? `<a href="${escapeHtml(k.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(k.url)}</a>` : '';
+      return `<div class="keys-row" data-key="${escapeHtml(k.id)}">
+        <div class="keys-head"><span class="keys-label">${escapeHtml(k.label || k.id)} · <code>${escapeHtml(k.id)}</code></span><span class="keys-status${on ? ' on' : ''}">${on ? 'Configurée' : 'Non configurée'}${src ? ` · ${escapeHtml(src)}` : ''}</span></div>
+        <div class="keys-desc">${escapeHtml(k.description || '')} ${link}</div>
+        <div class="keys-form">
+          <input class="keys-input" id="keys-input-${escapeHtml(k.id)}" type="password" autocomplete="off" spellcheck="false" placeholder="${on ? 'Saisir une nouvelle clé pour remplacer…' : 'Saisir la clé…'}" aria-label="Nouvelle clé ${escapeHtml(k.label || k.id)}" />
+          <button class="keys-btn" type="button" data-action="save" data-key="${escapeHtml(k.id)}">Enregistrer</button>
+          ${on ? `<button class="keys-btn danger" type="button" data-action="clear" data-key="${escapeHtml(k.id)}">Effacer</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+    content.innerHTML = `
+      <p class="keys-intro">Les clés sont stockées <strong>uniquement côté serveur</strong> dans le fichier local <code class="cache-cmd">${escapeHtml(data?.file || '.env')}</code> (ignoré par Git, permissions 600) ou dans l’environnement. Elles ne sont jamais renvoyées au navigateur après enregistrement et ne sont pas journalisées. Les services concernés utilisent la nouvelle clé immédiatement, sans redémarrage.</p>
+      ${rows || '<p class="lot-empty">Aucune clé configurable.</p>'}
+      <p class="keys-foot">Sécurité : ne saisis une clé que sur ton serveur local (127.0.0.1). Le serveur refuse les requêtes cross-origin ; ne l’expose pas publiquement. Les clés restent soumises aux conditions de leurs fournisseurs (RealtyAPI, NASA FIRMS).</p>`;
+  }
+
+  private async refreshKeysPanel(): Promise<void> {
+    const content = $('keys-content');
+    try {
+      const res = await fetch('/api/config/keys', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      this.renderKeysPanel(await res.json());
+    } catch (err) {
+      content.innerHTML = `<p class="lot-empty">Configuration des clés indisponible : ${escapeHtml((err as Error).message)}</p>`;
+    }
+  }
+
+  private async saveApiKey(id: string): Promise<void> {
+    const input = document.getElementById(`keys-input-${id}`) as HTMLInputElement | null;
+    const value = input?.value.trim() || '';
+    if (!value) { this.toast('Saisis une clé avant d’enregistrer', 'error'); return; }
+    try {
+      const res = await fetch('/api/config/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, value }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      if (input) input.value = '';
+      this.renderKeysPanel(data);
+      window.dispatchEvent(new CustomEvent('hypermap:keys-updated'));
+      this.toast(`Clé ${id} enregistrée côté serveur`, 'info');
+    } catch (err) {
+      this.toast(`Enregistrement impossible : ${(err as Error).message}`, 'error');
+    }
+  }
+
+  private async clearApiKey(id: string): Promise<void> {
+    try {
+      const res = await fetch('/api/config/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, value: '' }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      this.renderKeysPanel(data);
+      window.dispatchEvent(new CustomEvent('hypermap:keys-updated'));
+      this.toast(`Clé ${id} effacée`, 'info');
+    } catch (err) {
+      this.toast(`Suppression impossible : ${(err as Error).message}`, 'error');
+    }
   }
 
   private closeLicensesPanel(): void { $('licenses-panel').classList.add('hidden'); }

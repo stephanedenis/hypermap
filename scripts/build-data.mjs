@@ -23,6 +23,7 @@ if (want('vectors')) run('Tuiles vectorielles', 'node', ['scripts/fetch-vectors.
 if (want('streets')) run('Noms de rues (tuiles z12 des localités)', 'node', ['scripts/fetch-streets.mjs']);
 if (want('toponyms')) run('Toponymie complète (villes, montagnes/collines, lacs, rivières)', 'node', ['scripts/fetch-toponyms.mjs']);
 if (want('railways')) run('Chemins de fer (réseau régional)', 'node', ['scripts/fetch-railways.mjs']);
+if (want('bridges')) run('Inventaire des ponts (tabliers surélevés)', 'node', ['scripts/fetch-bridges.mjs']);
 if (want('power')) run('Lignes électriques (Overpass/OSM)', 'node', ['scripts/fetch-power-lines.mjs']);
 if (want('watermask')) run('Masque d\'eau', 'node', ['scripts/py.mjs', 'scripts/data/build-watermask.py']);
 if (want('basins')) {
@@ -54,6 +55,8 @@ function writeManifest() {
   const railFile = path.join(ROOT, 'data/vectors/railways.json');
   const powerInfo = readJson(path.join(ROOT, 'data/vectors/power-lines.json'));
   const powerFile = path.join(ROOT, 'data/vectors/power-lines.json');
+  const bridgeInfo = readJson(path.join(ROOT, 'data/vectors/bridges.json'));
+  const bridgeFile = path.join(ROOT, 'data/vectors/bridges.json');
   const manifest = {
     version: 1,
     generatedAt: new Date().toISOString(),
@@ -80,6 +83,7 @@ function writeManifest() {
       level: basinsInfo.level, attribution: basinsInfo.attribution, basinCount: basinsInfo.polygons.length, labelCount: basinsInfo.labels.length,
     } : null,
     railways: railInfo ? { url: '/data/vectors/railways.json', bytes: size(railFile), lines: railInfo.stats?.lines ?? railInfo.lines?.length ?? 0, points: railInfo.stats?.points, attribution: railInfo.attribution } : null,
+    bridges: bridgeInfo ? { url: '/data/vectors/bridges.json', bytes: size(bridgeFile), lines: bridgeInfo.stats?.lines ?? bridgeInfo.bridges?.length ?? 0, roadLines: bridgeInfo.stats?.roadLines, railLines: bridgeInfo.stats?.railLines, totalKm: bridgeInfo.stats?.totalKm, attribution: bridgeInfo.attribution } : null,
     powerLines: powerInfo ? { url: '/data/vectors/power-lines.json', bytes: size(powerFile), lines: powerInfo.stats?.lines ?? powerInfo.lines?.length ?? 0, minorLines: powerInfo.stats?.minor_line, points: powerInfo.stats?.points, attribution: powerInfo.attribution } : null,
     streets: streetsInfo ? { url: '/data/labels/streets.json', bytes: size(streetsFile), count: streetsInfo.labels.length, sourceZoom: streetsInfo.sourceZoom, labelZoom: streetsInfo.labelZoom, classes: streetsInfo.classes } : null,
     toponyms: topoInfo ? { url: '/data/labels/toponyms.json', bytes: size(topoFile), count: (topoInfo.places?.length ?? 0) + (topoInfo.peaks?.length ?? 0) + (topoInfo.water?.length ?? 0), counts: topoInfo.counts, source: topoInfo.source } : null,
@@ -89,6 +93,7 @@ function writeManifest() {
       ...(imagery && Array.isArray(imagery.sources) ? imagery.sources.map((src) => `Imagerie (${src.name}) : ${src.attribution}`) : []),
       'Vecteurs, noms de rues et toponymie (villes, montagnes/collines, lacs, rivières) : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap',
       railInfo ? 'Chemins de fer : © OpenStreetMap contributors / OpenMapTiles / OpenFreeMap (ODbL 1.0)' : null,
+      bridgeInfo ? 'Ponts (inventaire et tabliers surélevés) : © OpenStreetMap contributors / OpenMapTiles / OpenFreeMap (ODbL 1.0)' : null,
       powerInfo ? 'Lignes électriques : © OpenStreetMap contributors (ODbL 1.0) — Overpass API / OpenInfraMap' : null,
       'Bâtiments 3D, sentiers, traversiers et quais : © OpenStreetMap contributors / OpenMapTiles / OpenFreeMap (ODbL 1.0)',
       basinsInfo ? 'Bassins versants : HydroBASINS v1c — WWF / HydroSHEDS' : null,

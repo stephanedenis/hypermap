@@ -11,7 +11,7 @@ import earcut from 'earcut';
 export interface DetailDomain { west: number; south: number; east: number; north: number; kLon: number; kLat: number; widthKm: number; heightKm: number }
 export interface DetailLabel { name: string; lon: number; lat: number; cls: string; kind: 'road' | 'water' }
 export interface DetailRequest { zoom: number | null; fetchBBox: [number, number, number, number] | null; requiredBBox: [number, number, number, number] | null }
-export interface DetailStatus { active: boolean; loading: boolean; error: string | null; zoom: number | null; roadLines: number; railLines: number; pathLines: number; waterwayLines: number; waterPolygons: number; buildings: number; maxBuildingEdgeKm: number; labels: number; rect: [number, number, number, number] | null }
+export interface DetailStatus { active: boolean; loading: boolean; error: string | null; zoom: number | null; roadLines: number; railLines: number; pathLines: number; bridgeLines: number; waterwayLines: number; waterPolygons: number; buildings: number; maxBuildingEdgeKm: number; labels: number; rect: [number, number, number, number] | null }
 
 const ROAD_STYLES: Record<string, { order: number; widthKm: number; casingKm: number; fill: string; casing: string }> = {
   motorway: { order: 0, widthKm: 0.08, casingKm: 0.02, fill: '#ff9d3c', casing: '#2a1a0c' },
@@ -167,7 +167,7 @@ void main() {
   outColor = vec4(mix(lit, uFogColor, fog * 0.55), 1.0);
 }`;
 
-interface Range { layer: 'water' | 'road' | 'rail' | 'path'; style: string; pass: string; order: number; color: [number, number, number, number]; widthKm: number; start: number; count: number }
+interface Range { layer: 'water' | 'road' | 'rail' | 'path' | 'bridgeRoad' | 'bridgeRail'; style: string; pass: string; order: number; color: [number, number, number, number]; widthKm: number; start: number; count: number }
 
 function pushRibbon(out: number[], flat: number[], widthKm: number, domain: DetailDomain): number {
   const half = widthKm / 2, cap = half * 0.65;
@@ -224,6 +224,7 @@ export class DetailLayer {
   private roadLines = 0;
   private railLines = 0;
   private pathLines = 0;
+  private bridgeLines = 0;
   private waterwayLines = 0;
   labelList: DetailLabel[] = [];
   private ready = false;
@@ -364,6 +365,47 @@ export class DetailLayer {
         if (count > 0) ranges.push({ layer: 'path', style, pass: 'fill', order: st.order, color: hexToRgba(st.color, st.alpha), widthKm: st.widthKm, start, count });
       }
     }
+    // Ponts : mêmes styles que routes/rails, mais dessinés surélevés au-dessus des cours d'eau.
+    let bridgeLines = 0;
+    if (data.bridges && typeof data.bridges === 'object') {
+      const bridgeRoads: Record<string, number[][]> = {};
+      const bridgeRails: Record<string, number[][]> = {};
+      for (const [key, lines] of Object.entries<any>(data.bridges)) {
+        if (!Array.isArray(lines) || !lines.length) continue;
+        const sep = key.indexOf(':');
+        const net = key.slice(0, sep), cls = key.slice(sep + 1);
+        if (net === 'road') {
+          const style = DETAIL_CLASS_ALIASES[cls] || cls;
+          if (ROAD_STYLES[style]) (bridgeRoads[style] ??= []).push(...lines);
+        } else if (net === 'rail') {
+          const style = RAIL_STYLES[cls] ? cls : 'rail';
+          (bridgeRails[style] ??= []).push(...lines);
+        }
+      }
+      for (const pass of ['casing', 'fill'] as const) {
+        for (const style of ROAD_STYLE_ORDER) {
+          const lines = bridgeRoads[style]; if (!lines?.length) continue;
+          const st = ROAD_STYLES[style];
+          const widthKm = pass === 'casing' ? st.widthKm + 2 * st.casingKm : st.widthKm;
+          const start = verts.length / 5;
+          for (const flat of lines) pushRibbon(verts, flat, widthKm, this.domain);
+          const count = verts.length / 5 - start; if (pass === 'fill') bridgeLines += lines.length;
+          if (count > 0) ranges.push({ layer: 'bridgeRoad', style, pass, order: st.order, color: hexToRgba(pass === 'casing' ? st.casing : st.fill, 1), widthKm, start, count });
+        }
+      }
+      for (const pass of ['casing', 'fill'] as const) {
+        for (const style of RAIL_STYLE_ORDER) {
+          const lines = bridgeRails[style]; if (!lines?.length) continue;
+          const st = RAIL_STYLES[style];
+          const widthKm = pass === 'casing' ? st.widthKm + 2 * st.casingKm : st.widthKm;
+          const start = verts.length / 5;
+          for (const flat of lines) pushRibbon(verts, flat, widthKm, this.domain);
+          const count = verts.length / 5 - start;
+          if (count > 0) ranges.push({ layer: 'bridgeRail', style, pass, order: st.order, color: hexToRgba(pass === 'casing' ? st.casing : st.fill, 1), widthKm, start, count });
+        }
+      }
+    }
+
     // Bâtiments 3D : murs extrudés + toiture, hauteur `render_height` OpenMapTiles (z13+).
     // Un même élément `building` peut contenir plusieurs anneaux disjoints (complexe, campus) :
     // on regroupable chaque anneau extérieur avec ses seuls trous contenus, sinon earcut reliait
@@ -540,6 +582,7 @@ export class DetailLayer {
     this.roadLines = roadLines;
     this.railLines = railLines;
     this.pathLines = pathLines;
+    this.bridgeLines = bridgeLines;
     this.waterwayLines = waterLines;
     this.labelList = Array.isArray(data.labels) ? data.labels : [];
     this.loadedZoom = zoom;
@@ -565,7 +608,9 @@ export class DetailLayer {
     if (!this.drawable) return;
     const gl = this.gl, u = this.uniforms;
     const widthScale = Math.min(1.25, Math.max(0.48, pose.distance / 22));
-    const lift = Math.min(0.16, Math.max(0.022, pose.distance * 0.000055));
+    // Soulèvement minimal (0,7 m au plus près) : les éléments restent posés sur le sol/terrain.
+    const lift = Math.min(0.02, Math.max(0.0007, pose.distance * 0.000006));
+    const bridgeLift = lift + 0.006; // tabliers de pont ~6 m au-dessus du terrain/plan d'eau
     // Les couches officielles GRHQ/LiDAR (peintes dans le shader du terrain) sont prioritaires :
     // on n'ajoute alors ni polygones d'eau ni ruisseaux OSM par-dessus.
     const officialHydro = Boolean(state.grhq || state.lidar);
@@ -587,7 +632,7 @@ export class DetailLayer {
       gl.uniformMatrix4fv(bu.uViewProj, false, pose.viewProj);
       gl.uniform2f(bu.uDomainKm, this.domain.widthKm, this.domain.heightKm);
       gl.uniform1f(bu.uExag, state.exaggeration);
-      gl.uniform1f(bu.uLiftKm, lift * 0.25);
+      gl.uniform1f(bu.uLiftKm, lift * 0.15);
       gl.uniform3f(bu.uSun, env.sun[0], env.sun[1], env.sun[2]);
       gl.uniform3f(bu.uCameraPos, pose.position[0], pose.position[1], pose.position[2]);
       gl.uniform3f(bu.uFogColor, env.fogColor[0], env.fogColor[1], env.fogColor[2]);
@@ -605,7 +650,7 @@ export class DetailLayer {
       gl.uniformMatrix4fv(wu.uViewProj, false, pose.viewProj);
       gl.uniform2f(wu.uDomainKm, this.domain.widthKm, this.domain.heightKm);
       gl.uniform1f(wu.uExag, state.exaggeration);
-      gl.uniform1f(wu.uLiftKm, lift * 0.9);
+      gl.uniform1f(wu.uLiftKm, lift * 0.5);
       gl.uniform3f(wu.uCameraPos, pose.position[0], pose.position[1], pose.position[2]);
       gl.uniform3f(wu.uFogColor, env.fogColor[0], env.fogColor[1], env.fogColor[2]);
       gl.uniform1f(wu.uFogDensity, env.fogDensity);
@@ -620,15 +665,18 @@ export class DetailLayer {
     gl.uniform1f(u.uExag, state.exaggeration);
     gl.uniform1f(u.uWidthScale, widthScale);
     gl.uniform1f(u.uHeightLod, 0);
-    gl.uniform1f(u.uLiftKm, lift);
     gl.uniform3f(u.uCameraPos, pose.position[0], pose.position[1], pose.position[2]);
     gl.uniform3f(u.uFogColor, env.fogColor[0], env.fogColor[1], env.fogColor[2]);
     gl.uniform1f(u.uFogDensity, env.fogDensity);
     for (const r of this.ranges) {
       if (r.layer === 'road' && !state.roads) continue;
+      if (r.layer === 'bridgeRoad' && !state.roads) continue;
       if (r.layer === 'rail' && state.railways === false) continue;
+      if (r.layer === 'bridgeRail' && state.railways === false) continue;
       if (r.layer === 'path' && (state.paths === false || (!state.roads && r.style !== 'ferry'))) continue;
       if (r.layer === 'water' && !(state.water && state.rivers && !officialHydro)) continue;
+      const isBridge = r.layer === 'bridgeRoad' || r.layer === 'bridgeRail';
+      gl.uniform1f(u.uLiftKm, isBridge ? bridgeLift : lift);
       gl.uniform4f(u.uColor, r.color[0], r.color[1], r.color[2], r.color[3]);
       gl.drawArrays(gl.TRIANGLES, r.start, r.count);
     }
@@ -637,7 +685,7 @@ export class DetailLayer {
   }
 
   status(): DetailStatus {
-    return { active: this.active, loading: this.loading, error: this.error, zoom: this.loadedZoom, roadLines: this.roadLines, railLines: this.railLines, pathLines: this.pathLines, waterwayLines: this.waterwayLines, waterPolygons: this.waterPolygons, buildings: this.buildingTotal, maxBuildingEdgeKm: Math.round(this.buildingMaxEdgeKm * 1000) / 1000, labels: this.labelList.length, rect: this.loadedBBox };
+    return { active: this.active, loading: this.loading, error: this.error, zoom: this.loadedZoom, roadLines: this.roadLines, railLines: this.railLines, pathLines: this.pathLines, bridgeLines: this.bridgeLines, waterwayLines: this.waterwayLines, waterPolygons: this.waterPolygons, buildings: this.buildingTotal, maxBuildingEdgeKm: Math.round(this.buildingMaxEdgeKm * 1000) / 1000, labels: this.labelList.length, rect: this.loadedBBox };
   }
 
   dispose(): void {

@@ -21,6 +21,7 @@ export interface Manifest {
   streets: { url: string; bytes: number; count: number; sourceZoom: number; labelZoom: number; classes: string[] } | null;
   railways?: { url: string; bytes: number; lines: number; points?: number; attribution: string } | null;
   powerLines?: { url: string; bytes: number; lines: number; minorLines?: number; points?: number; attribution: string } | null;
+  bridges?: { url: string; bytes: number; lines: number; roadLines?: number; railLines?: number; totalKm?: number; attribution: string } | null;
   toponyms: { url: string; bytes: number; count: number; counts: ToponymCounts; source?: string } | null;
   vectors: { url: string; attribution: string; zooms: VectorZoomSummary[] };
   basins: { url: string; metaUrl: string; textureUrl: string; bytes: number; level: number; attribution: string; basinCount: number; labelCount: number } | null;

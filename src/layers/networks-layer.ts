@@ -6,7 +6,7 @@ import type { AppState } from '../types';
 import type { RenderEnv } from './vector-layer';
 
 export interface NetworksDomain { west: number; south: number; east: number; north: number; widthKm: number; heightKm: number }
-export interface NetworksStatus { loaded: boolean; error: string | null; railLines: number; powerLines: number; powerMinorLines: number; railVertices: number; powerVertices: number }
+export interface NetworksStatus { loaded: boolean; error: string | null; railLines: number; powerLines: number; powerMinorLines: number; bridgeLines: number; railVertices: number; powerVertices: number; bridgeVertices: number }
 
 const VERTEX = `#version 300 es
 precision highp float;
@@ -41,7 +41,7 @@ void main() {
   outColor = vec4(mix(uColor.rgb, uFogColor, fog * 0.55), uColor.a);
 }`;
 
-interface Range { network: 'railCasing' | 'railFill' | 'powerMajor'; color: [number, number, number, number]; widthKm: number; start: number; count: number }
+interface Range { network: 'railCasing' | 'railFill' | 'powerMajor' | 'bridgeRoad' | 'bridgeRail'; color: [number, number, number, number]; widthKm: number; start: number; count: number }
 interface MinorCell { bbox: [number, number, number, number]; start: number; count: number }
 
 function pushRibbon(out: number[], flat: number[], widthKm: number, domain: NetworksDomain, startIndex: number): void {
@@ -78,8 +78,10 @@ export class NetworksLayer {
   private railLines = 0;
   private powerLines = 0;
   private powerMinorLines = 0;
+  private bridgeLines = 0;
   private railVertices = 0;
   private powerVertices = 0;
+  private bridgeVertices = 0;
   private loadPromise: Promise<void> | null = null;
 
   init(gl: WebGL2RenderingContext, domain: NetworksDomain, notify: (message: string) => void): void {
@@ -92,17 +94,18 @@ export class NetworksLayer {
   }
 
   /** Charge et construit les deux réseaux (JSON locaux, ~6 Mo). */
-  load(urls: { railways?: string | null; powerLines?: string | null }): Promise<void> {
+  load(urls: { railways?: string | null; powerLines?: string | null; bridges?: string | null }): Promise<void> {
     if (!this.ready) return Promise.resolve();
     if (this.loadPromise) return this.loadPromise;
     this.loadPromise = (async () => {
       try {
-        const [rail, power] = await Promise.all([
+        const [rail, power, bridges] = await Promise.all([
           urls.railways ? fetch(urls.railways).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
           urls.powerLines ? fetch(urls.powerLines).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
+          urls.bridges ? fetch(urls.bridges).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
         ]);
         if (!this.ready) return;
-        this.build(rail, power);
+        this.build(rail, power, bridges);
         this.loaded = true;
         this.error = null;
       } catch (err) {
@@ -113,7 +116,7 @@ export class NetworksLayer {
     return this.loadPromise;
   }
 
-  private build(rail: any, power: any): void {
+  private build(rail: any, power: any, bridges: any = null): void {
     const d = this.domain;
     this.minorCells = [];
     const verts: number[] = [];
@@ -175,6 +178,58 @@ export class NetworksLayer {
     this.powerLines = powerMajor.length;
     this.powerMinorLines = powerMinor.length;
     this.powerVertices = countMajor + countMinor;
+    // Ponts régionaux : tabliers routiers et ferroviaires surélevés (inventaire data/vectors/bridges.json).
+    const ROAD_BRIDGE_STYLES: Record<string, { fill: string; casing: string; width: number }> = {
+      motorway: { fill: '#ff9d3c', casing: '#2a1a0c', width: 0.062 },
+      trunk: { fill: '#ffb75e', casing: '#2c1f10', width: 0.056 },
+      primary: { fill: '#ffd078', casing: '#332715', width: 0.05 },
+      secondary: { fill: '#ffe0a3', casing: '#3a301e', width: 0.044 },
+      tertiary: { fill: '#f9e9c4', casing: '#3d3526', width: 0.038 },
+      minor: { fill: '#f3eee2', casing: '#3f3a31', width: 0.032 },
+      service: { fill: '#f3eee2', casing: '#3f3a31', width: 0.026 },
+    };
+    const bridgeData = Array.isArray(bridges?.bridges) ? bridges.bridges : [];
+    const roadGroups = new Map<string, number[][]>();
+    const railGroups = new Map<string, number[][]>();
+    for (const b of bridgeData) {
+      if (!Array.isArray(b?.pts) || b.pts.length < 4) continue;
+      if (b.net === 'road') {
+        const style = ROAD_BRIDGE_STYLES[b.style] ? b.style : 'minor';
+        if (!roadGroups.has(style)) roadGroups.set(style, []);
+        roadGroups.get(style)!.push(b.pts);
+      } else if (b.net === 'rail') {
+        const style = ['light_rail', 'tram', 'subway', 'monorail', 'funicular'].includes(b.style) ? b.style : 'rail';
+        if (!railGroups.has(style)) railGroups.set(style, []);
+        railGroups.get(style)!.push(b.pts);
+      }
+    }
+    let bridgeLines = 0, bridgeVerts = 0;
+    const firstBridgeVert = verts.length / 4;
+    for (const [style, lines] of roadGroups) {
+      const st = ROAD_BRIDGE_STYLES[style];
+      for (const pass of ['casing', 'fill'] as const) {
+        const width = pass === 'casing' ? st.width + 0.028 : st.width;
+        const start = verts.length / 4;
+        for (const pts of lines) pushRibbon(verts, pts, width, d, start);
+        const count = verts.length / 4 - start;
+        if (count > 0) ranges.push({ network: 'bridgeRoad', color: hexToRgba(pass === 'casing' ? st.casing : st.fill, 1), widthKm: width, start, count });
+      }
+      bridgeLines += lines.length;
+    }
+    for (const [style, lines] of railGroups) {
+      const light = style !== 'rail';
+      for (const pass of ['casing', 'fill'] as const) {
+        const width = pass === 'casing' ? 0.058 : 0.026;
+        const start = verts.length / 4;
+        for (const pts of lines) pushRibbon(verts, pts, width, d, start);
+        const count = verts.length / 4 - start;
+        if (count > 0) ranges.push({ network: 'bridgeRail', color: hexToRgba(pass === 'casing' ? '#2d3540' : (light ? '#c7d2dc' : '#d8cfbf'), 1), widthKm: width, start, count });
+      }
+      bridgeLines += lines.length;
+    }
+    bridgeVerts = verts.length / 4 - firstBridgeVert;
+    this.bridgeLines = bridgeLines;
+    this.bridgeVertices = Math.max(0, bridgeVerts);
     this.ranges = ranges;
     this.minorCells = this.minorCells;
 
@@ -197,7 +252,8 @@ export class NetworksLayer {
     if (state.railways === false && state.powerLines === false) return;
     const gl = this.gl, u = this.uniforms;
     const widthScale = Math.min(2.6, Math.max(0.62, pose.distance / 95));
-    const lift = Math.min(0.2, Math.max(0.03, pose.distance * 0.00007));
+    // Soulèvement minimal pour rester plaqué au terrain (les tabliers de pont ont leur propre surélévation).
+    const lift = Math.min(0.03, Math.max(0.0005, pose.distance * 0.000004));
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
@@ -216,6 +272,7 @@ export class NetworksLayer {
     gl.uniform3f(u.uCameraPos, pose.position[0], pose.position[1], pose.position[2]);
     gl.uniform3f(u.uFogColor, env.fogColor[0], env.fogColor[1], env.fogColor[2]);
     gl.uniform1f(u.uFogDensity, env.fogDensity);
+    const bridgeLift = Math.max(lift * 1.5, 0.0065);
     for (const r of this.ranges) {
       if (r.network === 'railCasing' || r.network === 'railFill') {
         if (state.railways === false || state.roads === false) continue;
@@ -223,6 +280,12 @@ export class NetworksLayer {
       } else if (r.network === 'powerMajor') {
         if (state.powerLines === false) continue;
         gl.uniform1f(u.uLiftKm, lift * 1.45);
+      } else if (r.network === 'bridgeRoad') {
+        if (state.roads === false) continue;
+        gl.uniform1f(u.uLiftKm, bridgeLift);
+      } else if (r.network === 'bridgeRail') {
+        if (state.railways === false) continue;
+        gl.uniform1f(u.uLiftKm, bridgeLift);
       }
       gl.uniform4f(u.uColor, r.color[0], r.color[1], r.color[2], r.color[3]);
       gl.drawArrays(gl.TRIANGLES, r.start, r.count);
@@ -249,7 +312,7 @@ export class NetworksLayer {
   }
 
   status(): NetworksStatus {
-    return { loaded: this.loaded, error: this.error, railLines: this.railLines, powerLines: this.powerLines, powerMinorLines: this.powerMinorLines, railVertices: this.railVertices, powerVertices: this.powerVertices };
+    return { loaded: this.loaded, error: this.error, railLines: this.railLines, powerLines: this.powerLines, powerMinorLines: this.powerMinorLines, bridgeLines: this.bridgeLines, railVertices: this.railVertices, powerVertices: this.powerVertices, bridgeVertices: this.bridgeVertices };
   }
 
   dispose(): void {

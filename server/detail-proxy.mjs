@@ -136,7 +136,7 @@ function decodeTile(file, z, tx, ty) {
   const key = `${z}/${tx}/${ty}`;
   const hit = tileFeatureCache.get(key);
   if (hit) { tileFeatureCache.delete(key); tileFeatureCache.set(key, hit); return hit; }
-  const result = { roads: {}, railways: {}, paths: {}, waterways: {}, water: [], buildings: [], labels: [] };
+  const result = { roads: {}, railways: {}, paths: {}, bridges: {}, waterways: {}, water: [], buildings: [], labels: [] };
   let tile;
   try { tile = new VectorTile(new PbfReader(fs.readFileSync(file))); } catch { tile = null; }
   if (!tile) { tileFeatureCache.set(key, result); return result; }
@@ -161,11 +161,12 @@ function decodeTile(file, z, tx, ty) {
       if (f.type !== 2) continue;
       const p = f.properties;
       if (p.brunnel === 'tunnel') continue;
+      const isBridge = p.brunnel === 'bridge';
       if (ROAD_CLASSES.has(p.class)) {
-        for (const line of f.loadGeometry()) addLine(result.roads, p.class, line, roads.extent);
+        for (const line of f.loadGeometry()) addLine(isBridge ? result.bridges : result.roads, isBridge ? `road:${p.class}` : p.class, line, roads.extent);
       } else if (p.class === 'rail' || (p.class === 'transit' && RAIL_SUBCLASSES.has(p.subclass))) {
         const cls = RAIL_SUBCLASSES.has(p.subclass) ? p.subclass : 'rail';
-        for (const line of f.loadGeometry()) addLine(result.railways, cls, line, roads.extent);
+        for (const line of f.loadGeometry()) addLine(isBridge ? result.bridges : result.railways, isBridge ? `rail:${cls}` : cls, line, roads.extent);
       } else if (p.class === 'path' && PATH_CLASSES.has(p.subclass)) {
         for (const line of f.loadGeometry()) addLine(result.paths, p.subclass, line, roads.extent);
       } else if (p.class === 'ferry') {
@@ -277,7 +278,7 @@ function decodeTile(file, z, tx, ty) {
 
 async function buildDetail(root, z, bbox) {
   const range = tileRange(bbox, z);
-  if (range.count === 0) return { zoom: z, bbox, roads: {}, railways: {}, paths: {}, waterways: {}, water: [], buildings: [], labels: [], stats: { tiles: 0, cached: 0, downloaded: 0, missing: 0 } };
+  if (range.count === 0) return { zoom: z, bbox, roads: {}, railways: {}, paths: {}, bridges: {}, waterways: {}, water: [], buildings: [], labels: [], stats: { tiles: 0, cached: 0, downloaded: 0, missing: 0 } };
   if (range.count > MAX_TILES) { const err = new Error(`emprise trop grande pour le détail z${z} (${range.count} tuiles, max ${MAX_TILES})`); err.status = 400; throw err; }
   const jobs = [];
   for (let y = range.y0; y <= range.y1; y++) for (let x = range.x0; x <= range.x1; x++) jobs.push({ x, y });
@@ -291,7 +292,7 @@ async function buildDetail(root, z, bbox) {
   });
   await Promise.all(workers);
   let cached = 0, downloaded = 0, missing = 0;
-  const roads = {}, railways = {}, paths = {}, waterways = {}, labelMap = new Map();
+  const roads = {}, railways = {}, paths = {}, bridges = {}, waterways = {}, labelMap = new Map();
   const water = [];
   const buildings = [];
   for (let i = 0; i < jobs.length; i++) {
@@ -302,6 +303,7 @@ async function buildDetail(root, z, bbox) {
     for (const [cls, lines] of Object.entries(decoded.roads)) (roads[cls] ??= []).push(...lines);
     for (const [cls, lines] of Object.entries(decoded.railways)) (railways[cls] ??= []).push(...lines);
     for (const [cls, lines] of Object.entries(decoded.paths)) (paths[cls] ??= []).push(...lines);
+    for (const [cls, lines] of Object.entries(decoded.bridges)) (bridges[cls] ??= []).push(...lines);
     for (const [cls, lines] of Object.entries(decoded.waterways)) (waterways[cls] ??= []).push(...lines);
     for (const poly of decoded.water) water.push(poly);
     for (const b of decoded.buildings) { if (buildings.length < 20000) buildings.push(b); }
@@ -312,7 +314,7 @@ async function buildDetail(root, z, bbox) {
   }
   const labels = [...labelMap.values()].slice(0, 2500);
   const countLines = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, v.length]));
-  return { zoom: z, bbox, roads, railways, paths, waterways, water, buildings, labels, stats: { tiles: jobs.length, cached, downloaded, missing, roadLines: countLines(roads), railLines: countLines(railways), pathLines: countLines(paths), waterwayLines: countLines(waterways), waterPolygons: water.length, buildings: buildings.length, labels: labels.length } };
+  return { zoom: z, bbox, roads, railways, paths, bridges, waterways, water, buildings, labels, stats: { tiles: jobs.length, cached, downloaded, missing, roadLines: countLines(roads), railLines: countLines(railways), pathLines: countLines(paths), bridgeLines: countLines(bridges), waterwayLines: countLines(waterways), waterPolygons: water.length, buildings: buildings.length, labels: labels.length } };
 }
 
 /**

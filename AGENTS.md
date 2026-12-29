@@ -42,12 +42,12 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 54 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 56 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
 | `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut rues z12, toponymie, rails, lignes électriques) |
-| `npm run data:build -- railways power` | Reconstruit uniquement les packs rails (`data/vectors/railways.json`) et lignes électriques (`data/vectors/power-lines.json`, Overpass) |
+| `npm run data:build -- railways bridges power` | Reconstruit les packs rails (`railways.json`), l’inventaire des ponts (`bridges.json`) et les lignes électriques (`power-lines.json`, Overpass) |
 | `npm run data:build -- manifest verify` | Réécrit seulement le manifeste puis vérifie les données |
 | `npm run benchmark` | Mesures FPS/triangles sur plusieurs résolutions et vues |
 | `npm run screenshots` | Régénère `docs/screenshots/*.jpg` depuis le build de production |
@@ -83,6 +83,7 @@ server/cache-store.mjs     racine du cache local (cache/ ou HYPERMAP_CACHE_DIR),
 server/search-proxy.mjs    index local (toponymie/rues) + adresses Nominatim en cache, /api/search ; UA GitHub (pas de courriel)
 server/gev-proxy.mjs       proxy God's Eye View (/api/gev/{flights,mil,quakes,satellites,fires}) + cache cache/gev
 server/realty-proxy.mjs    proxy RealtyAPI (/api/realty/{status,search,details}) ; clé serveur, cache cache/realty
+server/config-proxy.mjs    clés API (GET/POST /api/config/keys) : statuts seulement, écriture .env atomique 0600
 server/env.mjs             chargement local de .env (ignoré, valeurs jamais journalisées) ; .env.example fourni
 scripts/cache.mjs          CLI cache:stats / cache:preload (Chrome headless) / cache:clear
 server/detail-proxy.mjs    tuiles OpenFreeMap z12–z14 → rues, rails, sentiers, ruisseaux, eau, bâtiments 3D, libellés (/api/detail)
@@ -107,6 +108,21 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   polygones d'eau z12–z14 triangulés (earcut) drapés sur le MNT, sauf si GRHQ/LiDAR (couches officielles) est actif.
 - **Bassins** : `basin-colors.png` (4096×2048, RGBA) est peint dans le shader du terrain ; `basins.hmpk` ne contient que
   les contours (densifiés ≤ 4 km). Les remplissages ne sont plus des maillages GPU.
+- **Ponts et soulèvements (lifts)** : `scripts/fetch-bridges.mjs` extrait les ponts `brunnel=bridge` des tuiles z11 →
+  `data/vectors/bridges.json` (4 113 tabliers : 652 routiers, 3 461 ferroviaires, 544 km ; manifest.bridges) ; `NetworksLayer`
+  les dessine surélevés (~6,5 m) et `DetailLayer` extrait les ponts z12–z14 dans `data.bridges` (clés `road:…`/`rail:…`,
+  `bridgeLines`, tabliers surélevés ~6 m, rampes aux approches). Les **lifts** ont été fortement réduits (avant : 22–160 m
+  pour routes/rivières/rails/bassins/eau, ce qui faisait flotter les objets) : `DetailLayer` ~0,7 m max au plus près,
+  `VectorLayer`/`BasinLayer`/`NetworksLayer` 0,5–0,6 m au plus près et quelques m seulement au loin, bâtiments ~0,1 m,
+  eau ~0,35 m. Ne pas réintroduire de gros lifts : les ponts ont leur surélévation dédiée ; vérifier 60 FPS et
+  l’absence de z-fighting. Les routes/rails normaux ne doivent pas être classés `bridge` (clés de `result.roads` : classe
+  seule ; `result.bridges` : préfixe `road:`/`rail:`).
+- **Menu des clés API (🔑)** : `server/config-proxy.mjs` expose `GET /api/config/keys` (statuts/source, jamais les
+  valeurs) et `POST /api/config/keys {id,value}` (liste blanche `REALTYAPI_KEY`, `FIRMS_MAP_KEY` ; valeur vide = efface ;
+  corps ≤ 8 Ko ; cross-origin refusé). Écriture atomique dans `.env` (ignoré par Git, permissions 600) + `process.env`
+  immédiat ; le plugin RealtyAPI écoute `hypermap:keys-updated` pour rafraîchir son statut. L’UI (`#btn-keys`,
+  `#keys-panel`, `AppUI` `openKeysPanel/saveApiKey/clearApiKey`) n’affiche que des champs masqués vides et des statuts.
+  Ne jamais exposer une clé via l’API, les logs ou le DOM prérempli.
 - **Rails, lignes électriques, bâtiments 3D** : `NetworksLayer` charge `manifest.railways` et `manifest.powerLines`
   (packs OpenMapTiles/OSM/Overpass ; `scripts/fetch-railways.mjs`, `scripts/fetch-power-lines.mjs`). Format de sommet :
   **4 floats = 16 octets** (uv2 + offset2) — ne pas remettre un stride erroné (cela produit des triangles géants et
@@ -278,6 +294,7 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 | Lignes électriques | OpenStreetMap via Overpass API | `scripts/fetch-power-lines.mjs` (cache `data/cache/power/`) | `data/vectors/power-lines.json` |
 | God's Eye View — infrastructures | OSM/OpenInfraMap ODbL ; TeleGeography CC BY-NC-SA 3.0 (non commercial) | snapshots du plugin | `plugins/gods-eye-view/data/` |
 | God's Eye View — live | adsb.lol, USGS, CelesTrak, NASA FIRMS (clé) | `server/gev-proxy.mjs` (`/api/gev/*`) | cache `cache/gev/` |
+| Ponts (inventaire) | OpenMapTiles / OSM z11 `brunnel=bridge` | `scripts/fetch-bridges.mjs` | `data/vectors/bridges.json` (4 113 tabliers) |
 | Détail vectoriel à la demande | OpenFreeMap / OpenMapTiles / OSM tuiles z12–z14 (rues, rails, sentiers, eau, bâtiments 3D) | `server/detail-proxy.mjs` (`/api/detail`) | cache local `cache/detail/z12..z14/` |
 
 L'emprise et les résolutions se règlent dans `config/region.json` ; après modification, lancer `npm run data:build`.
@@ -286,13 +303,14 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 
 ## Tests et vérification
 
-- `npm test` : 41 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
+- `npm test` : 44 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
   OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, aspect en degrés, URL WMS/ArcGIS, HD et
   tuiles natives ; cache local : racine/env, sous-dossiers, statistiques ; recherche : normalisation, abréviations,
-  score ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; permalien :
+  score ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
+  clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 54 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, panneau ⚖ licences/fonctionnalités, plugin RealtyAPI + proxy protégé, toponymie complète chargée et noms d’eau désactivables, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 56 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée et noms d’eau désactivables, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

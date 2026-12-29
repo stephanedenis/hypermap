@@ -305,7 +305,7 @@ HyperMap est conçue pour un **usage local autonome**. Deux dossiers sont ignor�
 | Dossier | Contenu | Rôle |
 |---|---|---|
 | **`data/`** | MNT, 6 mosaïques d’imagerie, vecteurs z6–z11, masque d’eau, bassins, noms de rues, toponymie (10,3 Mo), manifeste | **Données de base entièrement locales** : la carte, le relief, les frontières, les villes/villages, les montagnes/collines, les lacs/rivières et les noms de rues fonctionnent **sans Internet** |
-| **`cache/`** | `hd-tiles/` (Google/Esri/Sentinel-2), `overlays/` (Cadastre, GRHQ, LiDAR), `detail/` (tuiles z12–z14), `lots/` (fiches de lots), `search/` (adresses Nominatim) | **Cache local à la demande** : tout ce qui est consulté une fois est conservé sur disque et re-servi sans Internet ; dossier surchargeable par `HYPERMAP_CACHE_DIR` |
+| **`cache/`** | `hd-tiles/` (Google/Esri/Sentinel-2), `overlays/` (Cadastre, GRHQ, LiDAR), `detail/` (tuiles z12–z14), `lots/` (fiches de lots), `search/` (adresses Nominatim), `gev/`, `realty/` | **Cache local à la demande** : tout ce qui est consulté une fois est conservé sur disque et re-servi sans Internet ; dossier surchargeable par `HYPERMAP_CACHE_DIR` |
 
 Le dossier `cache/` est créé automatiquement par le serveur (proxy d’overlays, tuiles HD, détail, fiches de lots,
 recherches) ; l’interface n’a plus besoin du réseau pour les données de base, et les couches optionnelles/détail/HD
@@ -545,14 +545,14 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 41 tests unitaires Vitest
+npm test             # 44 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 54 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 56 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 53 contrôles), des 23 367 noms de rues, des
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 53 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, des 23 367 noms de rues, des
 5 sources d’imagerie (+ Google opt-in si construit), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
 lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
 ⚖ de licences/fonctionnalités, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,

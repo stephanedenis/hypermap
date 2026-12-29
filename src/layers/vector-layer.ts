@@ -143,7 +143,7 @@ export class VectorLayer {
   }
 
   private liftKm(pose: CameraPose): number {
-    return Math.min(0.16, Math.max(0.022, pose.distance * 0.000055));
+    return Math.min(0.03, Math.max(0.0006, pose.distance * 0.000004));
   }
 
   private bindRibbon(pose: CameraPose, state: AppState, env: RenderEnv, zoom: number, widthScale: number, heightLod: number, liftKm: number): void {
