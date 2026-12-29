@@ -74,12 +74,13 @@ in vec3 vWorld;
 uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uOpacity;
 out vec4 outColor;
 void main() {
   float dist = distance(vWorld, uCameraPos);
   float fog = clamp(1.0 - exp(-dist * uFogDensity), 0.0, 0.7);
   vec3 c = vec3(0.06, 0.22, 0.35);
-  outColor = vec4(mix(c, uFogColor, fog * 0.55), 0.93);
+  outColor = vec4(mix(c, uFogColor, fog * 0.55), 0.93 * uOpacity);
 }`;
 const RIBBON_VERTEX = `#version 300 es
 precision highp float;
@@ -156,6 +157,7 @@ uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uExag;
+uniform float uOpacity;
 out vec4 outColor;
 void main() {
   vec3 n = normalize(vNormal);
@@ -177,7 +179,7 @@ void main() {
   lit *= 1.0 - 0.24 * rim * (1.0 - roof * 0.55);
   float dist = distance(vWorld, uCameraPos);
   float fog = clamp(1.0 - exp(-dist * uFogDensity), 0.0, 0.7);
-  outColor = vec4(mix(lit, uFogColor, fog * 0.55), 1.0);
+  outColor = vec4(mix(lit, uFogColor, fog * 0.55), uOpacity);
 }`;
 
 interface Range { layer: 'water' | 'road' | 'rail' | 'path' | 'bridgeRoad' | 'bridgeRail'; style: string; pass: string; order: number; color: [number, number, number, number]; widthKm: number; start: number; count: number }
@@ -249,9 +251,9 @@ export class DetailLayer {
     this.program = createProgram(gl, RIBBON_VERTEX, RIBBON_FRAGMENT, 'detail-ribbon');
     this.uniforms = getUniforms(gl, this.program, ['uHeight', 'uViewProj', 'uDomainKm', 'uExag', 'uWidthScale', 'uHeightLod', 'uLiftKm', 'uColor', 'uCameraPos', 'uFogColor', 'uFogDensity']);
     this.waterProgram = createProgram(gl, WATER_VERTEX, WATER_FRAGMENT, 'detail-water');
-    this.waterUniforms = getUniforms(gl, this.waterProgram, ['uHeight', 'uViewProj', 'uDomainKm', 'uExag', 'uLiftKm', 'uCameraPos', 'uFogColor', 'uFogDensity']);
+    this.waterUniforms = getUniforms(gl, this.waterProgram, ['uHeight', 'uViewProj', 'uDomainKm', 'uExag', 'uLiftKm', 'uCameraPos', 'uFogColor', 'uFogDensity', 'uOpacity']);
     this.buildingProgram = createProgram(gl, BUILDING_VERTEX, BUILDING_FRAGMENT, 'detail-building');
-    this.buildingUniforms = getUniforms(gl, this.buildingProgram, ['uHeight', 'uViewProj', 'uDomainKm', 'uExag', 'uLiftKm', 'uSun', 'uCameraPos', 'uFogColor', 'uFogDensity']);
+    this.buildingUniforms = getUniforms(gl, this.buildingProgram, ['uHeight', 'uViewProj', 'uDomainKm', 'uExag', 'uLiftKm', 'uSun', 'uCameraPos', 'uFogColor', 'uFogDensity', 'uOpacity']);
     this.ready = true;
   }
 
@@ -617,8 +619,10 @@ export class DetailLayer {
     this.buildingMaxEdgeKm = 0;
   }
 
-  draw(pose: CameraPose, state: AppState, env: RenderEnv): void {
+  draw(pose: CameraPose, state: AppState, env: RenderEnv, opacity = 1): void {
     if (!this.drawable) return;
+    const layerAlpha = Math.max(0, Math.min(1, opacity));
+    if (layerAlpha <= 0.001) return;
     const gl = this.gl, u = this.uniforms;
     // À très faible distance, les largeurs continuent de diminuer pour ne pas devenir d'énormes rubans.
     const widthScale = Math.min(1.25, Math.max(0.012, Math.min(1.25, pose.distance / 22), 0.48 * Math.min(1, pose.distance / 4)));
@@ -638,7 +642,7 @@ export class DetailLayer {
     // Bâtiments 3D opaques d'abord (écriture du depth buffer), puis lignes/eau transparentes.
     if (state.buildings3d !== false && this.buildingVao && this.buildingCount > 0) {
       const bu = this.buildingUniforms;
-      gl.disable(gl.BLEND);
+      if (layerAlpha >= 0.999) gl.disable(gl.BLEND); else gl.enable(gl.BLEND);
       gl.depthMask(true);
       gl.useProgram(this.buildingProgram);
       gl.bindVertexArray(this.buildingVao);
@@ -651,6 +655,7 @@ export class DetailLayer {
       gl.uniform3f(bu.uCameraPos, pose.position[0], pose.position[1], pose.position[2]);
       gl.uniform3f(bu.uFogColor, env.fogColor[0], env.fogColor[1], env.fogColor[2]);
       gl.uniform1f(bu.uFogDensity, env.fogDensity);
+      gl.uniform1f(bu.uOpacity, layerAlpha);
       gl.drawArrays(gl.TRIANGLES, 0, this.buildingCount);
       gl.bindVertexArray(null);
     }
@@ -668,6 +673,7 @@ export class DetailLayer {
       gl.uniform3f(wu.uCameraPos, pose.position[0], pose.position[1], pose.position[2]);
       gl.uniform3f(wu.uFogColor, env.fogColor[0], env.fogColor[1], env.fogColor[2]);
       gl.uniform1f(wu.uFogDensity, env.fogDensity);
+      gl.uniform1f(wu.uOpacity, layerAlpha);
       gl.drawArrays(gl.TRIANGLES, 0, this.waterCount);
     }
     if (!this.vao) { gl.depthMask(true); return; }
@@ -691,7 +697,7 @@ export class DetailLayer {
       if (r.layer === 'water' && !(state.water && state.rivers && !officialHydro)) continue;
       const isBridge = r.layer === 'bridgeRoad' || r.layer === 'bridgeRail';
       gl.uniform1f(u.uLiftKm, isBridge ? bridgeLift : lift);
-      gl.uniform4f(u.uColor, r.color[0], r.color[1], r.color[2], r.color[3]);
+      gl.uniform4f(u.uColor, r.color[0], r.color[1], r.color[2], r.color[3] * layerAlpha);
       gl.drawArrays(gl.TRIANGLES, r.start, r.count);
     }
     gl.bindVertexArray(null);

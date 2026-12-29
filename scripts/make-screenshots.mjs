@@ -23,8 +23,6 @@ const shots = [
   { file: 'cadastre.jpg', query: 'lon=-73.575&lat=45.507&dist=3.2&yaw=0&pitch=62&exag=3&immediate=1', state: { imagerySource: 'fusion', cadastre: true, basins: false, roads: false, contours: false } },
   { file: 'lidar.jpg', query: 'lon=-71.65&lat=48.42&dist=20&yaw=15&pitch=48&exag=8&immediate=1', state: { imagerySource: 'fusion', lidar: true } },
   { file: 'grhq.jpg', query: 'view=gaspesie&exag=20', state: { imagerySource: 'fusion', grhq: true, grhqOpacity: 0.62 } },
-  { file: 'automne-charlevoix.jpg', query: 'view=quebec-charlevoix&exag=30', state: { imagerySource: 'fusion', season: 'autumn' } },
-  { file: 'hiver-charlevoix.jpg', query: 'view=quebec-charlevoix&exag=30', state: { imagerySource: 'fusion', season: 'winter', sunElevation: 22, sunAzimuth: 230 } },
 ];
 fs.mkdirSync(OUT, { recursive: true });
 const server = spawn(process.execPath, ['server/index.mjs', '--port', String(PORT)], { cwd: ROOT, stdio: 'ignore' });

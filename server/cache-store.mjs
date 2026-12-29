@@ -39,6 +39,7 @@ export function cacheStats(root) {
     overlays: 'Couches Données Québec (images WMS/ArcGIS)',
     'hd-tiles': 'Tuiles d’imagerie haute résolution',
     'fusion-quadtree': 'Quadtree fusion reconstruit dynamiquement (cache)',
+    'season-model': 'Modèle de scène saisonnier multi-années (features par cellule)',
     detail: 'Tuiles vectorielles de détail (rues, eau, libellés)',
     lots: 'Fiches de lots cadastraux',
     search: 'Recherches géocodées (adresses, cache hors-ligne)',

@@ -104,8 +104,9 @@ npm run imagery:fuse -- ortho --bbox=-73.61,45.475,-73.53,45.515 --zoom 16 --sou
   --repo ../hypermap-tiles --seasons real,summer,autumn,winter,spring
 ```
 
-- Les variantes `summer/autumn/winter/spring` sont produites par la même logique de palette que le shader
-  (`seasonal_variant`) ; ce sont des simulations déterministes, pas des prises de vue réelles.
+- Les variantes `summer/autumn/winter/spring` sont des **placeholders techniques** de palette (`seasonal_variant`) ;
+  ce ne sont pas des prises de vue réelles ni la reconstitution IA cible (voir `docs/SEASONAL_AI.md`). Le filtre
+  saisonnier par shader a été retiré de l’application.
 - **Quadtree reconstruit dynamiquement** : `server/fusion-tiles.mjs` sert une feuille directement ; si un parent
   (z15, z14…) est demandé, il est composé à la demande depuis ses 4 enfants (récursivement jusqu’aux feuilles) via
   `scripts/lib/quadtree_tile.py`, puis mis en cache mémoire + `cache/fusion-quadtree/<saison>/<z>/`. Si un enfant

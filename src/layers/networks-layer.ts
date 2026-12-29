@@ -247,9 +247,11 @@ export class NetworksLayer {
     gl.bindVertexArray(null);
   }
 
-  draw(pose: CameraPose, state: AppState, env: RenderEnv): void {
+  draw(pose: CameraPose, state: AppState, env: RenderEnv, opacity = 1): void {
     if (!this.loaded || !this.vao || !this.ranges.length) return;
     if (state.railways === false && state.powerLines === false) return;
+    const layerAlpha = Math.max(0, Math.min(1, opacity));
+    if (layerAlpha <= 0.001) return;
     const gl = this.gl, u = this.uniforms;
     const widthScale = Math.min(2.6, Math.max(0.01, pose.distance / 95, 0.62 * Math.min(1, pose.distance / 4)));
     // Soulèvement minimal pour rester plaqué au terrain (les tabliers de pont ont leur propre surélévation).
@@ -287,7 +289,7 @@ export class NetworksLayer {
         if (state.railways === false) continue;
         gl.uniform1f(u.uLiftKm, bridgeLift);
       }
-      gl.uniform4f(u.uColor, r.color[0], r.color[1], r.color[2], r.color[3]);
+      gl.uniform4f(u.uColor, r.color[0], r.color[1], r.color[2], r.color[3] * layerAlpha);
       gl.drawArrays(gl.TRIANGLES, r.start, r.count);
     }
     // Distribution locale : uniquement les cellules qui intersectent l'emprise visible, sous 48 km.
@@ -301,7 +303,7 @@ export class NetworksLayer {
       const latPad = halfH / ((d.heightKm) / (d.north - d.south));
       const vb: [number, number, number, number] = [cx - lonPad, cy - latPad, cx + lonPad, cy + latPad];
       gl.uniform1f(u.uLiftKm, lift * 1.4);
-      gl.uniform4f(u.uColor, 0.937, 0.757, 0.29, 0.55);
+      gl.uniform4f(u.uColor, 0.937, 0.757, 0.29, 0.55 * layerAlpha);
       for (const c of this.minorCells) {
         if (c.bbox[2] < vb[0] || c.bbox[0] > vb[2] || c.bbox[3] < vb[1] || c.bbox[1] > vb[3]) continue;
         gl.drawArrays(gl.TRIANGLES, c.start, c.count);

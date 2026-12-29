@@ -1,4 +1,5 @@
 import type { OverlayDef, OverlayFrame } from '../plugin-api';
+import { overlayIdToLayerId } from '../core/layers';
 
 interface Entry { overlay: OverlayDef; owner: string; seq: number }
 
@@ -43,15 +44,24 @@ export class OverlayManager {
 
   ids(): string[] { return this.entries.map((e) => e.overlay.id); }
 
-  draw(frame: Omit<OverlayFrame, 'ctx'>): void {
+  draw(frame: Omit<OverlayFrame, 'ctx'>, order: string[] = [], opacities: Record<string, number> = {}): void {
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const sorted = [...this.entries].sort((a, b) => (a.overlay.zIndex ?? 50) - (b.overlay.zIndex ?? 50) || a.seq - b.seq);
+    const rank = (e: Entry): number => {
+      const lid = overlayIdToLayerId(e.overlay.id);
+      const idx = lid ? order.indexOf(lid) : -1;
+      // Calques réordonnables : rang explicite dans layerOrder ; overlays tiers inconnus : au-dessus, par zIndex.
+      return idx >= 0 ? idx : 1000 + (e.overlay.zIndex ?? 50);
+    };
+    const sorted = [...this.entries].sort((a, b) => rank(a) - rank(b) || a.seq - b.seq);
     const fullFrame: OverlayFrame = { ...frame, ctx };
     for (const e of sorted) {
       ctx.save();
+      const lid = overlayIdToLayerId(e.overlay.id);
+      const op = lid ? Number(opacities[lid]) : 1;
+      ctx.globalAlpha = Number.isFinite(op) ? Math.max(0, Math.min(1, op)) : 1;
       try { e.overlay.draw(ctx, fullFrame); } catch (err) { console.error(`[overlay:${e.overlay.id}]`, err); }
       ctx.restore();
     }

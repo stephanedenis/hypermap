@@ -4,6 +4,7 @@ import type { HypermapRenderer, FrameStats } from '../engine/renderer';
 import type { AppState, CameraPreset, Manifest, ProbeInfo } from '../types';
 import type { ControlButton, RegisteredControl } from '../plugin-api';
 import { formatNumberFr } from '../core/math';
+import { DEFAULT_LAYER_ORDER, LAYERS, TERRAIN_LAYERS, WEBGL_LAYERS, OVERLAY_LAYERS, layerStageLabel, layersOfStage, moveLayerInStage, moveLayerRelative, parseLayerOrder, type LayerSpec, type LayerStage } from '../core/layers';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -31,6 +32,10 @@ export class AppUI {
   private searchAbort: AbortController | null = null;
   private licensesData: any = null;
   private featuresData: any = null;
+  private renderedLayerOrder = '';
+  private renderedOverlaySig = '';
+  private layerRows: Array<{ spec: LayerSpec; input: HTMLInputElement; out: HTMLElement }> = [];
+  private dragLayerId: string | null = null;
 
   constructor(deps: { store: Store<AppState>; host: PluginHost; renderer: HypermapRenderer; manifest: Manifest }) {
     this.store = deps.store;
@@ -41,9 +46,10 @@ export class AppUI {
     this.renderStaticInfo();
     this.renderPresets();
     this.renderControls();
+    this.renderLayerPanel();
     this.renderPluginStatus();
     this.unsubStore = this.store.subscribe(() => this.onStateChange());
-    this.unsubRegistry = this.host.onChange(() => { this.renderPresets(); this.renderControls(); this.renderPluginStatus(); });
+    this.unsubRegistry = this.host.onChange(() => { this.renderPresets(); this.renderControls(); this.renderLayerPanel(); this.renderPluginStatus(); });
     this.onStateChange();
     this.updateMapControls();
   }
@@ -97,6 +103,7 @@ export class AppUI {
     window.addEventListener('online', () => this.updateOfflineBadge());
     window.addEventListener('offline', () => { this.updateOfflineBadge(); this.toast('Connexion Internet perdue — le cache local est utilisé'); });
     this.updateOfflineBadge();
+    $('layer-reset')?.addEventListener('click', () => this.resetLayerConfiguration());
     $('btn-shot').addEventListener('click', () => void this.saveScreenshot());
     $('btn-full').addEventListener('click', () => this.toggleFullscreen());
     $('btn-help').addEventListener('click', () => this.toggleHelp());
@@ -203,6 +210,157 @@ export class AppUI {
   }
 
   private runUpdaters(): void { for (const u of this.controlUpdaters) { try { u(); } catch (err) { console.warn('[UI] mise à jour contrôle:', err); } } }
+
+  // ---------------------------------------------------------------- Calques & transparence (menu gauche)
+  private resetLayerConfiguration(): void {
+    const updates: Record<string, unknown> = { layerOrder: DEFAULT_LAYER_ORDER };
+    for (const l of LAYERS) updates[l.opacityKey] = l.defaultOpacity;
+    this.store.update(updates as Partial<AppState>);
+    this.toast('Calques et opacités réinitialisés');
+  }
+
+  private renderLayerPanel(): void {
+    const list = document.getElementById('layer-list');
+    if (!list) return;
+    const order = parseLayerOrder(String(this.store.get('layerOrder') ?? DEFAULT_LAYER_ORDER));
+    const overlayIds = this.renderer.overlay.ids();
+    this.renderedLayerOrder = order.join(',');
+    this.renderedOverlaySig = overlayIds.join(',');
+    this.layerRows = [];
+    list.innerHTML = '';
+    const addSection = (title: string, specs: LayerSpec[], reorderable: boolean, stage: LayerStage) => {
+      if (!specs.length) return;
+      const section = document.createElement('div');
+      section.className = 'layer-section';
+      section.dataset.stage = stage;
+      const head = document.createElement('div');
+      head.className = 'layer-section-head';
+      head.textContent = title;
+      section.appendChild(head);
+      // L'état layerOrder est stocké de bas en haut ; l'interface affiche le haut de la pile en premier.
+      const ordered = reorderable ? [...specs].reverse() : specs;
+      for (const spec of ordered) section.appendChild(this.buildLayerRow(spec, order, reorderable, overlayIds));
+      list.appendChild(section);
+    };
+    addSection(layerStageLabel('terrain'), TERRAIN_LAYERS, false, 'terrain');
+    addSection(layerStageLabel('webgl'), layersOfStage(order, 'webgl').map((id) => LAYERS.find((l) => l.id === id)!).filter(Boolean), true, 'webgl');
+    addSection(layerStageLabel('overlay2d'), layersOfStage(order, 'overlay2d').map((id) => LAYERS.find((l) => l.id === id)!).filter(Boolean), true, 'overlay2d');
+    this.syncLayerPanel();
+  }
+
+  private buildLayerRow(spec: LayerSpec, order: string[], reorderable: boolean, overlayIds: string[]): HTMLElement {
+    const row = document.createElement('div');
+    row.className = `layer-row${reorderable ? '' : ' fixed'}`;
+    row.dataset.layer = spec.id;
+    row.dataset.stage = spec.stage;
+    row.title = spec.hint;
+    const head = document.createElement('div');
+    head.className = 'layer-row-head';
+    if (reorderable) {
+      const grip = document.createElement('span');
+      grip.className = 'layer-grip';
+      grip.textContent = '⋮⋮';
+      grip.title = 'Glisser pour réordonner (même groupe)';
+      grip.setAttribute('aria-hidden', 'true');
+      head.appendChild(grip);
+    }
+    const name = document.createElement('span');
+    name.className = 'layer-name';
+    name.textContent = spec.label;
+    head.appendChild(name);
+    if (reorderable) {
+      const stageIds = layersOfStage(order, spec.stage);
+      const pos = stageIds.indexOf(spec.id);
+      const arrows = document.createElement('span');
+      arrows.className = 'layer-arrows';
+      const mk = (dir: 1 | -1, label: string) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'layer-move';
+        btn.dataset.move = String(dir);
+        btn.textContent = dir > 0 ? '↑' : '↓';
+        btn.title = `${label} (${spec.stage === 'webgl' ? 'scène 3D' : 'habillage 2D'})`;
+        btn.setAttribute('aria-label', `${label} : ${spec.label}`);
+        btn.disabled = dir > 0 ? pos >= stageIds.length - 1 : pos <= 0;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const next = moveLayerInStage(String(this.store.get('layerOrder') ?? DEFAULT_LAYER_ORDER), spec.id, dir);
+          if (next) this.store.set('layerOrder', next);
+        });
+        return btn;
+      };
+      arrows.appendChild(mk(1, 'Monter'));
+      arrows.appendChild(mk(-1, 'Descendre'));
+      head.appendChild(arrows);
+    } else if (spec.stage === 'terrain') {
+      const badge = document.createElement('span');
+      badge.className = 'layer-badge';
+      badge.textContent = 'fond';
+      head.appendChild(badge);
+    }
+    if (spec.overlayId && !overlayIds.includes(spec.overlayId)) {
+      row.classList.add('unavailable');
+      name.title = 'Overlay non enregistré (plugin non chargé)';
+    }
+    row.appendChild(head);
+    const opRow = document.createElement('div');
+    opRow.className = 'layer-opacity-row';
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.className = 'layer-opacity';
+    input.min = '0'; input.max = '1'; input.step = '0.05';
+    input.setAttribute('aria-label', `Opacité — ${spec.label}`);
+    input.addEventListener('input', () => {
+      this.store.set(spec.opacityKey, Number(input.value));
+      out.textContent = `${Math.round(Number(input.value) * 100)} %`;
+    });
+    const out = document.createElement('output');
+    out.className = 'layer-opacity-value';
+    opRow.appendChild(input);
+    opRow.appendChild(out);
+    row.appendChild(opRow);
+    this.layerRows.push({ spec, input, out });
+    if (reorderable) {
+      row.draggable = true;
+      row.addEventListener('dragstart', (e) => {
+        this.dragLayerId = spec.id;
+        row.classList.add('dragging');
+        e.dataTransfer?.setData('text/plain', spec.id);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      });
+      row.addEventListener('dragend', () => { this.dragLayerId = null; row.classList.remove('dragging'); for (const r of document.querySelectorAll('.layer-row.drop-target')) r.classList.remove('drop-target'); });
+      row.addEventListener('dragover', (e) => {
+        if (!this.dragLayerId || this.dragLayerId === spec.id) return;
+        e.preventDefault();
+        row.classList.add('drop-target');
+      });
+      row.addEventListener('dragleave', () => row.classList.remove('drop-target'));
+      row.addEventListener('drop', (e) => {
+        e.preventDefault();
+        row.classList.remove('drop-target');
+        const dragId = this.dragLayerId || e.dataTransfer?.getData('text/plain') || '';
+        if (!dragId || dragId === spec.id) return;
+        const rect = row.getBoundingClientRect();
+        // L'interface est affichée de haut en bas : déposer dans la moitié supérieure = au-dessus (plus haut dans la pile).
+        const after = e.clientY < rect.top + rect.height / 2;
+        const next = moveLayerRelative(String(this.store.get('layerOrder') ?? DEFAULT_LAYER_ORDER), dragId, spec.id, after);
+        if (next) this.store.set('layerOrder', next);
+      });
+    }
+    return row;
+  }
+
+  private syncLayerPanel(): void {
+    const order = parseLayerOrder(String(this.store.get('layerOrder') ?? DEFAULT_LAYER_ORDER)).join(',');
+    const overlaySig = this.renderer.overlay.ids().join(',');
+    if (order !== this.renderedLayerOrder || overlaySig !== this.renderedOverlaySig) { this.renderLayerPanel(); return; }
+    for (const row of this.layerRows) {
+      const raw = Number(this.store.get(row.spec.opacityKey));
+      const v = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : row.spec.defaultOpacity;
+      if (document.activeElement !== row.input || Math.abs(Number(row.input.value) - v) > 1e-9) row.input.value = String(v);
+      row.out.textContent = `${Math.round(v * 100)} %`;
+    }
+  }
 
   private buildControl(control: RegisteredControl): HTMLElement {
     const wrap = document.createElement('div');
@@ -316,6 +474,7 @@ export class AppUI {
     $('btn-rotate').classList.toggle('active', rot);
     $('btn-rotate').setAttribute('aria-pressed', String(rot));
     this.runUpdaters();
+    this.syncLayerPanel();
   }
 
   // ---------------------------------------------------------------- Boot / HUD / notifications

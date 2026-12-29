@@ -153,20 +153,23 @@ sous le curseur.
 
 *Orthomosaïque locale **ultra-précise** (Google z18 + Esri z16, recalage par corrélation de phase, correction du vignettage radial par tuile, harmonisation couleur, raccords fondus) publiée comme tuiles HD de la source `fusion` ; bâtiments 3D, rues et libellés restent superposés.*
 
-### Saisons : apparence paramétrable hors-ligne
+### Calques, ordre de superposition et transparence
 
-Le contrôle **Altimétrie → Apparence saisonnière** resimule en temps réel (shader terrain, 60 FPS, sans IA ni réseau) l’été, l’automne, l’hiver et le printemps à partir de l’imagerie et de la végétation détectée :
+Le menu gauche contient un panneau **Calques & transparence** : fond (shader terrain, ordre fixe), calques
+WebGL réordonnables et habillage 2D réordonnable, affichés **haut → bas**. Chaque calque a une poignée de
+glisser-déposer, des boutons **↑/↓** (même stade), un curseur d’**opacité** et une valeur en % ; **Réinitialiser**
+restaure l’ordre et les opacités par défaut. Spécification complète et configuration par défaut :
+[docs/LAYERS.md](docs/LAYERS.md).
 
-| Automne (feuillus roux/dorés) | Hiver (neige, conifères, lacs gelés) |
-|---|---|
-| ![Automne en Charlevoix](docs/screenshots/automne-charlevoix.jpg) | ![Hiver en Charlevoix](docs/screenshots/hiver-charlevoix.jpg) |
+### Saisonnalité : reconstitution IA (pas un filtre)
 
-*Les prises de vue réelles (dates/heures, Soleil, phénologie) et la chaîne IA locale envisagée (2 × RTX 5000 16 Go, 2 × Xeon 40 threads, 125 Go de RAM, PyTorch CUDA) sont détaillées dans [docs/SEASONAL_AI.md](docs/SEASONAL_AI.md).*
-
-À mesure qu'on zoome, les libellés suivent une hiérarchie sans chevauchement : villes et villages d'abord, sommets et
-bassins ensuite, puis noms de routes. Les grands axes (z10/z11) apparaissent en premier ; en vue rapprochée (z11), les
-rues secondaires puis tertiaires issues des tuiles z12 s'ajoutent, en privilégiant les rues locales. L'option
-**Noms de rues** du groupe *Repères* masque ou réaffiche ces libellés sans toucher aux noms de villes.
+Le filtre saisonnier par shader a été retiré : la saisonnalité sera une **reconstitution par IA** multi-sources et
+multi-années, avec un cache de modèle de scène riche plutôt que des tuiles photo. `npm run season:model` construit
+`cache/season-model/` (grille 1024×512, 20 canaux float16 : verdure/luminance Sentinel-2 2020/2025, GIBS 2024,
+Esri/Google local, deltas inter-annuels, végétation, urbain, neige, eau, altitude, pente, canopée, confiance).
+Architecture inspirée des stratégies de Microsoft Flight Simulator (extrapolation IA type Blackshark, lissage des
+ruptures de couleur entre bandes, tuiles annotées pour l’apprentissage, génération de détail, LOD/atmosphère),
+matériel local (2 × RTX 5000, 2 × Xeon 40 threads, 125 Go) et feuille de route : [docs/SEASONAL_AI.md](docs/SEASONAL_AI.md).
 
 ### Imagerie satellite : cinq sources (+ Google Satellite en opt-in) + fusion locale multi-sources
 
@@ -562,14 +565,14 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 44 tests unitaires Vitest
+npm test             # 47 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
 npm run test:e2e     # 59 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 54 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 53 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
 5 sources d’imagerie (+ Google opt-in si construit + fusion locale), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
 lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
 ⚖ de licences/fonctionnalités, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
@@ -658,7 +661,7 @@ scripts/        pipeline de données, cache.mjs (stats/préchargement), tests e2
 server/         serveur local + overlay-proxy.mjs (WMS/ArcGIS + tuiles HD + fiche lot), detail-proxy.mjs, cache-store.mjs
 cache/          cache local hors-ligne (tuiles HD, couches DQ, détail, lots) — ignoré par Git
 tests/          tests unitaires Vitest
-docs/           captures d'écran
+docs/           captures d'écran, spécifications (LAYERS.md, IMAGERY_FUSION.md, SEASONAL_AI.md, …)
 AGENTS.md       instructions agents / mémoire du workspace DSH
 ```
 

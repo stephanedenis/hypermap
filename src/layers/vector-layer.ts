@@ -164,7 +164,7 @@ export class VectorLayer {
     void zoom;
   }
 
-  private drawRanges(pack: GpuPack, layer: LineRange['layer'], state: AppState, pose: CameraPose, env: RenderEnv, widthScale: number, liftKm: number): void {
+  private drawRanges(pack: GpuPack, layer: LineRange['layer'], state: AppState, pose: CameraPose, env: RenderEnv, widthScale: number, liftKm: number, opacity = 1): void {
     const gl = this.gl, u = this.ribbonU;
     const meta = pack.meta;
     if (!meta.lines.ranges.some((r) => r.layer === layer)) return;
@@ -172,7 +172,7 @@ export class VectorLayer {
     for (const range of meta.lines.ranges) {
       if (range.layer !== layer) continue;
       const [r, g, b, a] = hexToRgba(range.color, range.alpha);
-      gl.uniform4f(u.uColor, r, g, b, a);
+      gl.uniform4f(u.uColor, r, g, b, a * Math.max(0, Math.min(1, opacity)));
       if (range.dash) {
         const k = Math.max(widthScale, 1.4) * 0.85;
         gl.uniform1f(u.uDashOn, range.dash[0] * k);
@@ -187,8 +187,8 @@ export class VectorLayer {
     void state; void pose; void env;
   }
 
-  drawRivers(pack: GpuPack, pose: CameraPose, state: AppState, env: RenderEnv): void {
-    if (!state.water || !state.rivers) return;
+  drawRivers(pack: GpuPack, pose: CameraPose, state: AppState, env: RenderEnv, opacity = 1): void {
+    if (!state.water || !state.rivers || opacity <= 0.001) return;
     const gl = this.gl;
     const zoom = pack.zoom;
     const heightLod = Math.max(0, 11 - zoom) * 0.75;
@@ -200,12 +200,12 @@ export class VectorLayer {
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
     this.bindRibbon(pose, state, env, zoom, widthScale, heightLod, lift);
-    this.drawRanges(pack, 'river', state, pose, env, widthScale, lift);
+    this.drawRanges(pack, 'river', state, pose, env, widthScale, lift, opacity);
     gl.depthMask(true);
   }
 
-  drawRoads(pack: GpuPack, pose: CameraPose, state: AppState, env: RenderEnv): void {
-    if (!state.roads) return;
+  drawRoads(pack: GpuPack, pose: CameraPose, state: AppState, env: RenderEnv, opacity = 1): void {
+    if (!state.roads || opacity <= 0.001) return;
     const gl = this.gl;
     const zoom = pack.zoom;
     const heightLod = Math.max(0, 11 - zoom) * 0.7;
@@ -217,12 +217,12 @@ export class VectorLayer {
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
     this.bindRibbon(pose, state, env, zoom, widthScale, heightLod, lift);
-    this.drawRanges(pack, 'road', state, pose, env, widthScale, lift);
+    this.drawRanges(pack, 'road', state, pose, env, widthScale, lift, opacity);
     gl.depthMask(true);
   }
 
-  drawBoundaries(pack: GpuPack, pose: CameraPose, state: AppState, env: RenderEnv): void {
-    if (!state.boundaries) return;
+  drawBoundaries(pack: GpuPack, pose: CameraPose, state: AppState, env: RenderEnv, opacity = 1): void {
+    if (!state.boundaries || opacity <= 0.001) return;
     const gl = this.gl;
     const zoom = pack.zoom;
     const heightLod = Math.max(0, 11 - zoom) * 0.7;
@@ -234,7 +234,7 @@ export class VectorLayer {
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
     this.bindRibbon(pose, state, env, zoom, widthScale, heightLod, lift);
-    this.drawRanges(pack, 'boundary', state, pose, env, widthScale, lift);
+    this.drawRanges(pack, 'boundary', state, pose, env, widthScale, lift, opacity);
     gl.depthMask(true);
   }
 

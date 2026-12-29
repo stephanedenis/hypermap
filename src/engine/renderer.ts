@@ -8,6 +8,7 @@ import { VectorLayer, type RenderEnv } from '../layers/vector-layer';
 import { BasinLayer } from '../layers/basin-layer';
 import { DynamicOverlayLayer, type OverlayRequest, type OverlaySourceMeta } from '../layers/overlay-layer';
 import { HdImageryLayer } from '../layers/hd-imagery-layer';
+import { LAYERS, layerOpacity, parseLayerOrder } from '../core/layers';
 import { DetailLayer, type DetailRequest } from '../layers/detail-layer';
 import { NetworksLayer } from '../layers/networks-layer';
 import { Heightfield } from '../sources/heightfield';
@@ -276,33 +277,38 @@ export class HypermapRenderer {
     this.terrain.update(pose, state.exaggeration);
     const sun = sunDirection(state.sunAzimuth, state.sunElevation);
     const env: RenderEnv = { heightTex: this.terrain.heightTexture, sun, fogColor: FOG_COLOR, fogDensity: FOG_DENSITY, time: this.time };
+    const layerOrder = parseLayerOrder(String(state.layerOrder ?? ''));
+    const layerRank = new Map(layerOrder.map((id, i) => [id, i]));
+    const rankOf = (id: string): number => layerRank.get(id) ?? 999;
+
     this.terrain.draw(pose, state, sun, FOG_COLOR, FOG_DENSITY, this.time, this.overlayLayer.getBindings(), this.hdLayer.getBinding());
     this.drawCalls++;
-    this.basins.drawOutline(pose, state, env);
-    this.drawCalls += 1;
     const pack = this.vectors.getPack(this.activeZoom);
     const detailDrawable = this.detailLayer.drawable;
     // Le détail dynamique remplace la voirie/rivières statiques seulement s'il couvre tout l'écran ;
     // sinon (vue rasante, détail partiel), on conserve la voirie statique en dessous.
     const hideStatic = detailDrawable && this.detailCoversView;
-    if (pack) {
-      if (!hideStatic) {
-        this.vectors.drawRivers(pack, pose, state, env);
-        this.vectors.drawRoads(pack, pose, state, env);
-      }
-    }
-    this.detailLayer.draw(pose, state, env);
-    this.networksLayer.draw(pose, state, env);
-    this.drawCalls += 1;
-    if (pack) {
-      this.vectors.drawBoundaries(pack, pose, state, env);
-      this.drawCalls += 6;
-    }
-    if (detailDrawable) this.drawCalls += 1;
+    // Passes WebGL réordonnables (ordre par défaut : bassins → voirie régionale → détail → réseaux → frontières).
+    const passes: Array<{ id: string; run: () => void }> = [
+      { id: 'basins', run: () => { this.basins.drawOutline(pose, state, env, layerOpacity(state, 'basins')); this.drawCalls += 1; } },
+      { id: 'vectors', run: () => {
+        if (!pack || hideStatic) return;
+        const op = layerOpacity(state, 'vectors');
+        this.vectors.drawRivers(pack, pose, state, env, op);
+        this.vectors.drawRoads(pack, pose, state, env, op);
+      } },
+      { id: 'detail', run: () => { this.detailLayer.draw(pose, state, env, layerOpacity(state, 'detail')); if (detailDrawable) this.drawCalls += 1; } },
+      { id: 'networks', run: () => { this.networksLayer.draw(pose, state, env, layerOpacity(state, 'networks')); this.drawCalls += 1; } },
+      { id: 'boundaries', run: () => { if (pack) { this.vectors.drawBoundaries(pack, pose, state, env, layerOpacity(state, 'boundaries')); this.drawCalls += 6; } } },
+    ];
+    passes.sort((a, b) => rankOf(a.id) - rankOf(b.id));
+    for (const pass of passes) pass.run();
 
     this.builtinOverlay.probe = this.probe;
     this.builtinOverlay.probeScreen = this.probeScreen;
-    this.overlay.draw(this.buildOverlayFrame(pose, state, dt));
+    const overlayOpacities: Record<string, number> = {};
+    for (const l of LAYERS) if (l.stage === 'overlay2d') overlayOpacities[l.id] = layerOpacity(state, l.id);
+    this.overlay.draw(this.buildOverlayFrame(pose, state, dt), layerOrder, overlayOpacities);
 
     // Statistiques lissées, mises à jour 4 fois par seconde.
     this.frameCounter++;

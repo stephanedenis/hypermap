@@ -107,8 +107,8 @@ export class BasinLayer {
     return Math.min(0.03, Math.max(0.0006, pose.distance * 0.000004));
   }
 
-  drawOutline(pose: CameraPose, state: AppState, env: RenderEnv): void {
-    if (!this.loaded || !this.outlineVao || !state.basins || state.basinOpacity <= 0.001) return;
+  drawOutline(pose: CameraPose, state: AppState, env: RenderEnv, opacity = 1): void {
+    if (!this.loaded || !this.outlineVao || !state.basins || state.basinOpacity <= 0.001 || opacity <= 0.001) return;
     const gl = this.gl, u = this.outlineU;
     const lift = this.liftKm(pose);
     const widthScale = Math.min(16, Math.max(0.3, pose.distance / 78));
@@ -129,7 +129,7 @@ export class BasinLayer {
     gl.uniform1f(u.uWidthScale, widthScale);
     gl.uniform1f(u.uHeightLod, pose.distance > 900 ? 1 : 0);
     gl.uniform1f(u.uLiftKm, lift * 0.6);
-    gl.uniform1f(u.uAlpha, Math.min(0.92, state.basinOpacity * 1.9 + 0.14));
+    gl.uniform1f(u.uAlpha, Math.min(0.92, state.basinOpacity * 1.9 + 0.14) * Math.max(0, Math.min(1, opacity)));
     gl.uniform3f(u.uCameraPos, pose.position[0], pose.position[1], pose.position[2]);
     gl.uniform3f(u.uFogColor, env.fogColor[0], env.fogColor[1], env.fogColor[2]);
     gl.uniform1f(u.uFogDensity, env.fogDensity);

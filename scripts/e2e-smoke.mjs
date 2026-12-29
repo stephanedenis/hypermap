@@ -82,12 +82,42 @@ try {
   check('MNT 8192×4096 + eau + bassins + rues chargés', boot.dem[0] === 8192 && boot.dem[1] === 4096 && boot.water && boot.basins && boot.streets > 1000 && boot.streetLabels === boot.streets, `${boot.streets} noms de rues`);
   check('Exagération par défaut = 6×', boot.exag === 6 && boot.exagLabel.includes('6'), `valeur ${boot.exag}, affichage ${boot.exagLabel}`);
   check('12 plugins chargés (7 intégrés + 5 externes, dont God’s Eye View et RealtyAPI)', boot.plugins.length === 12 && boot.plugins.every((p) => p.endsWith(':loaded')) && boot.plugins.some((p) => p.startsWith('gods-eye-view:loaded')) && boot.plugins.some((p) => p.startsWith('realtyapi:loaded')) && boot.plugins.some((p) => p.startsWith('networks:loaded')), boot.plugins.join(', '));
-  check('Contrôles générés par les plugins', boot.groups.length === 11 && boot.controls >= 54, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
+  check('Contrôles générés par les plugins', boot.groups.length === 11 && boot.controls >= 53, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
   const fusionInfo = await (await fetch(`${BASE}/api/fusion-tiles/info`)).json().catch(() => ({}));
   check('Imagerie multi-sources (5 + Google en opt-in + fusion locale) + dépôt tuiles privé/quadtree dynamique', ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'fusion'].every((id) => boot.imagerySources.includes(id)) && boot.imagerySources.every((id) => ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'google', 'fusion'].includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar' && fusionInfo.dynamicQuadtree === true, `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')} · tuiles privées ${fusionInfo.available ? 'disponibles' : 'absentes'} (${Object.keys(fusionInfo.seasons || {}).join(',') || '—'})`);
   check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap') && boot.overlays.includes('gods-eye-view-overlay'), boot.overlays.join(', '));
   check('Scène rendue (patches + triangles)', boot.patches > 50 && /M triangles/.test(boot.hud), boot.hud);
+
+  // Calques & transparence : configuration par défaut, réordonnancement dans le même stade et opacité par calque.
+  const layerInit = await page.evaluate(() => ({
+    order: window.hypermap.store.get('layerOrder'),
+    rows: document.querySelectorAll('#layer-list .layer-row').length,
+    fixed: document.querySelectorAll('#layer-list .layer-row.fixed').length,
+    reorderable: document.querySelectorAll('#layer-list .layer-row[draggable="true"]').length,
+    detailOpacity: window.hypermap.store.get('detailOpacity'),
+    defaultOrder: 'basins,vectors,detail,networks,boundaries,graticule,labels,godseye,realty,minimap',
+  }));
+  const defaultOrder = layerInit.defaultOrder;
+  let layerPanelOk = layerInit.rows === 14 && layerInit.fixed === 4 && layerInit.reorderable === 10 && layerInit.order === defaultOrder && layerInit.detailOpacity === 1;
+  let layerDetail = `ordre=${layerInit.order}`;
+  if (layerPanelOk) {
+    await page.locator('[data-layer="networks"] .layer-move[data-move="1"]').click();
+    await page.waitForTimeout(180);
+    const upOrder = await page.evaluate(() => window.hypermap.store.get('layerOrder'));
+    await page.locator('[data-layer="networks"] .layer-move[data-move="-1"]').click();
+    await page.waitForTimeout(180);
+    const backOrder = await page.evaluate(() => window.hypermap.store.get('layerOrder'));
+    await page.locator('[data-layer="detail"] .layer-opacity').evaluate((el) => { el.value = '0.5'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForTimeout(200);
+    const op = await page.evaluate(() => ({ value: window.hypermap.store.get('detailOpacity'), text: document.querySelector('[data-layer="detail"] .layer-opacity-value')?.textContent, gl: window.hypermap.renderer.gl.getError() }));
+    await page.locator('#layer-reset').click();
+    await page.waitForTimeout(220);
+    const reset = await page.evaluate(() => ({ order: window.hypermap.store.get('layerOrder'), detailOpacity: window.hypermap.store.get('detailOpacity'), gl: window.hypermap.renderer.gl.getError() }));
+    layerPanelOk = layerPanelOk && upOrder === 'basins,vectors,detail,boundaries,networks,graticule,labels,godseye,realty,minimap' && backOrder === defaultOrder && op.value === 0.5 && /50\s*%/.test(op.text || '') && op.gl === 0 && reset.order === defaultOrder && reset.detailOpacity === 1 && reset.gl === 0;
+    layerDetail = `défaut=${defaultOrder} ; réseaux↑=${upOrder.includes('boundaries,networks')} ; opacité=${op.text} ; reset=${reset.order === defaultOrder && reset.detailOpacity === 1}`;
+  }
+  check('Calques & transparence : ordre par défaut, réordonnancement et opacité', layerPanelOk, layerDetail);
 
   // Changement de source d'imagerie à chaud (contrôle select du plugin Altimétrie).
   // Les noms de lacs et rivières peuvent être désactivés séparément.
@@ -99,20 +129,6 @@ try {
   await page.waitForTimeout(450);
   const waterOn = await page.evaluate(() => ({ state: window.hypermap.store.get('waterNames'), placed: window.hypermap.renderer.builtinOverlay.waterLabelsPlaced }));
   check('Noms de lacs et rivières désactivables et réactivables', waterOff.state === false && waterOff.placed === 0 && waterOn.state === true && waterOn.placed > 0, `désactivé : ${waterOff.placed} nom(s) ; réactivé : ${waterOn.placed} nom(s) d’eau`);
-
-  // Apparence saisonnière déterministe (shader terrain) : bascule été/automne/hiver/printemps hors-ligne.
-  const seasonSelect = page.locator('[data-control="altimetry/season"] select');
-  const seasonDom = await seasonSelect.count();
-  await seasonSelect.selectOption('winter');
-  await page.waitForTimeout(500);
-  const seasonWinter = await page.evaluate(() => ({ state: window.hypermap.store.get('season'), uniform: window.hypermap.renderer.terrain.seasonUniform, gl: window.hypermap.renderer.gl.getError() }));
-  await seasonSelect.selectOption('autumn');
-  await page.waitForTimeout(500);
-  const seasonAutumn = await page.evaluate(() => ({ state: window.hypermap.store.get('season'), uniform: window.hypermap.renderer.terrain.seasonUniform, gl: window.hypermap.renderer.gl.getError() }));
-  await seasonSelect.selectOption('real');
-  await page.waitForTimeout(350);
-  const seasonReal = await page.evaluate(() => ({ state: window.hypermap.store.get('season'), uniform: window.hypermap.renderer.terrain.seasonUniform, gl: window.hypermap.renderer.gl.getError() }));
-  check('Apparence saisonnière déterministe (été/automne/hiver/printemps)', Boolean(seasonDom > 0 && seasonWinter.state === 'winter' && seasonWinter.uniform === 3 && seasonAutumn.state === 'autumn' && seasonAutumn.uniform === 2 && seasonReal.state === 'real' && seasonReal.uniform === 0 && seasonWinter.gl === 0 && seasonAutumn.gl === 0 && seasonReal.gl === 0), `hiver=${seasonWinter.uniform}, automne=${seasonAutumn.uniform}, réel=${seasonReal.uniform}`);
 
   // Option « Altitudes des lacs » : sous le nom des lacs (données OSM ele / MNT).
   const lakeAltToggle = page.locator('[data-control="hydrography/lakeAltitudes"] .ctrl-toggle');

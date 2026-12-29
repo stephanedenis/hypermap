@@ -1,3 +1,4 @@
+import { DEFAULT_LAYER_ORDER } from './core/layers';
 export interface BBox { west: number; south: number; east: number; north: number }
 export interface CameraPreset { id: string; name: string; lon: number; lat: number; distanceKm: number; yaw: number; pitch: number }
 export interface CameraConfig {
@@ -38,7 +39,19 @@ export interface AppState {
   hypsometric: boolean;
   imagery: boolean;
   imagerySource: string;
-  season: string;
+  /** Ordre des calques réordonnables (bas → haut), voir src/core/layers.ts. */
+  layerOrder: string;
+  hdOpacity: number;
+  basinsOpacity: number;
+  vectorsOpacity: number;
+  detailOpacity: number;
+  networksOpacity: number;
+  boundariesOpacity: number;
+  graticuleOpacity: number;
+  labelsOpacity: number;
+  godsEyeOpacity: number;
+  realtyOpacity: number;
+  minimapOpacity: number;
   hdImagery: boolean;
   contours: boolean;
   water: boolean;
@@ -75,7 +88,18 @@ export const DEFAULT_STATE: AppState = {
   hypsometric: true,
   imagery: true,
   imagerySource: 'esri',
-  season: 'real',
+  layerOrder: DEFAULT_LAYER_ORDER,
+  hdOpacity: 1,
+  basinsOpacity: 1,
+  vectorsOpacity: 1,
+  detailOpacity: 1,
+  networksOpacity: 1,
+  boundariesOpacity: 1,
+  graticuleOpacity: 1,
+  labelsOpacity: 1,
+  godsEyeOpacity: 1,
+  realtyOpacity: 1,
+  minimapOpacity: 1,
   hdImagery: true,
   contours: true,
   water: true,

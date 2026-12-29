@@ -1,6 +1,7 @@
 // Permalien de vue : encode la caméra et les réglages non par défaut dans l'URL (?lon=…&lat=…&dist=…),
 // et relit ces paramètres au démarrage pour rouvrir directement la même vue avec les mêmes couches.
 import type { AppState } from '../types';
+import { parseLayerOrder } from './layers';
 
 export interface CameraView {
   lon: number; lat: number; distance: number; yaw: number; pitch: number;
@@ -62,7 +63,7 @@ export function parseStateParams(params: URLSearchParams, defaults: Readonly<Rec
       if (Number.isFinite(n)) out[key] = n;
     } else if (typeof def === 'string') {
       if (key === 'imagerySource' && imagerySources && imagerySources.length && !imagerySources.includes(raw)) continue;
-      if (key === 'season' && !['real', 'summer', 'autumn', 'winter', 'spring'].includes(raw)) continue;
+      if (key === 'layerOrder') { out[key] = parseLayerOrder(raw).join(','); continue; }
       if (raw !== '') out[key] = raw;
     }
   }
