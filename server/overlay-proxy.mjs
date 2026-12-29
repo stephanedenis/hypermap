@@ -12,7 +12,7 @@ export const OVERLAY_SOURCES = {
   cadastre: {
     id: 'cadastre', name: 'Cadastre du Québec (lots)', kind: 'arcgis-export',
     endpoint: 'https://geo.environnement.gouv.qc.ca/donnees/rest/services/Reference/Cadastre_allege/MapServer/export',
-    layers: 'show:0', maxDim: 2048, maxDistanceKm: 7.5, defaultOpacity: 0.9, order: 1,
+    layers: 'show:0', maxDim: 2048, maxDistanceKm: 7.5, defaultOpacity: 0.7, order: 1,
     attribution: '© Gouvernement du Québec — Cadastre du Québec (lots rénovés)',
     note: 'Limites des lots rénovés. Nécessite le zoom maximal (≤ 7,5 km).',
   },
