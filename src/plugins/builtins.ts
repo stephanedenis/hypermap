@@ -45,9 +45,10 @@ const hydro: HypermapPlugin = {
   description: 'Plans d’eau, rivières, bassins versants HydroBASINS et leurs libellés.',
   activate(api) {
     api.controls.add({ id: 'water', label: 'Eau et rivières', type: 'toggle', order: 1, hint: 'Lacs, fleuve, rivières et ruisseaux', get: () => api.state.get('water'), set: (v) => api.state.set('water', v) });
-    api.controls.add({ id: 'basins', label: 'Bassins versants', type: 'toggle', order: 2, hint: '160 bassins HydroBASINS niveau 6, colorés et contourés', get: () => api.state.get('basins'), set: (v) => api.state.set('basins', v) });
-    api.controls.add({ id: 'basinOpacity', label: 'Opacité des bassins', type: 'slider', order: 3, min: 0.06, max: 0.7, step: 0.02, format: (v) => `${Math.round(v * 100)} %`, get: () => api.state.get('basinOpacity'), set: (v) => api.state.set('basinOpacity', v) });
-    api.controls.add({ id: 'basinLabels', label: 'Libellés des bassins', type: 'toggle', order: 4, hint: 'Noms des principaux bassins (Saint-Laurent, Outaouais, Saguenay…)', get: () => api.state.get('basinLabels'), set: (v) => api.state.set('basinLabels', v) });
+    api.controls.add({ id: 'waterNames', label: 'Noms de lacs et rivières', type: 'toggle', order: 2, hint: 'Tous les noms de lacs, réservoirs, rivières et ruisseaux (OpenStreetMap)', get: () => api.state.get('waterNames'), set: (v) => api.state.set('waterNames', v) });
+    api.controls.add({ id: 'basins', label: 'Bassins versants', type: 'toggle', order: 3, hint: '160 bassins HydroBASINS niveau 6, colorés et contourés', get: () => api.state.get('basins'), set: (v) => api.state.set('basins', v) });
+    api.controls.add({ id: 'basinOpacity', label: 'Opacité des bassins', type: 'slider', order: 4, min: 0.06, max: 0.7, step: 0.02, format: (v) => `${Math.round(v * 100)} %`, get: () => api.state.get('basinOpacity'), set: (v) => api.state.set('basinOpacity', v) });
+    api.controls.add({ id: 'basinLabels', label: 'Libellés des bassins', type: 'toggle', order: 5, hint: 'Noms des principaux bassins (Saint-Laurent, Outaouais, Saguenay…)', get: () => api.state.get('basinLabels'), set: (v) => api.state.set('basinLabels', v) });
   },
 };
 
@@ -64,8 +65,8 @@ const places: HypermapPlugin = {
   id: 'places', name: 'Repères', version: '1.0.0',
   description: 'Villes et villages, sommets, altitudes et noms de rues selon le zoom.',
   activate(api) {
-    api.controls.add({ id: 'places', label: 'Villes et villages', type: 'toggle', order: 1, hint: 'Toponymes adaptés au zoom', get: () => api.state.get('places'), set: (v) => api.state.set('places', v) });
-    api.controls.add({ id: 'peaks', label: 'Sommets', type: 'toggle', order: 2, hint: 'Sommets nommés avec altitude (OpenStreetMap)', get: () => api.state.get('peaks'), set: (v) => api.state.set('peaks', v) });
+    api.controls.add({ id: 'places', label: 'Villes et villages', type: 'toggle', order: 1, hint: 'Tous les noms de villes, villages, hameaux et lieux-dits (OpenStreetMap)', get: () => api.state.get('places'), set: (v) => api.state.set('places', v) });
+    api.controls.add({ id: 'peaks', label: 'Montagnes et collines', type: 'toggle', order: 2, hint: 'Tous les sommets et collines nommés, avec altitude (OpenStreetMap / MNT)', get: () => api.state.get('peaks'), set: (v) => api.state.set('peaks', v) });
     api.controls.add({ id: 'roadNames', label: 'Noms de rues', type: 'toggle', order: 3, hint: 'Routes et rues nommées selon le zoom, sans chevauchement des libellés', get: () => api.state.get('roadNames'), set: (v) => api.state.set('roadNames', v) });
   },
 };

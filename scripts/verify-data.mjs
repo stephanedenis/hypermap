@@ -74,6 +74,23 @@ if (manifest.streets) {
   }
 }
 
+if (manifest.toponyms) {
+  const f = fileFor(manifest.toponyms.url);
+  ok(fs.existsSync(f), 'fichier de toponymie absent');
+  if (fs.existsSync(f)) {
+    const topo = JSON.parse(fs.readFileSync(f, 'utf8'));
+    ok(Array.isArray(topo.places) && topo.places.length > 5000, 'trop peu de villes/villages');
+    ok(Array.isArray(topo.peaks) && topo.peaks.length > 2000, 'trop peu de montagnes/collines');
+    ok(Array.isArray(topo.water) && topo.water.length > 5000, 'trop peu de noms de lacs/rivières');
+    ok(topo.counts && topo.counts.hills > 0 && topo.counts.lakes > 0 && topo.counts.rivers > 0, 'décompte toponymique incomplet');
+    const inBbox = (o) => o.lon >= manifest.region.bbox.west && o.lon <= manifest.region.bbox.east && o.lat >= manifest.region.bbox.south && o.lat <= manifest.region.bbox.north;
+    ok(topo.places.every((p) => typeof p.name === 'string' && inBbox(p) && typeof p.cls === 'string'), 'lieu mal formé ou hors emprise');
+    ok(topo.peaks.every((p) => typeof p.name === 'string' && inBbox(p) && typeof p.cls === 'string' && typeof p.ele === 'number'), 'montagne/colline mal formée');
+    ok(topo.water.every((w) => typeof w.name === 'string' && inBbox(w) && typeof w.kind === 'string'), 'libellé d’eau mal formé');
+    console.log(`  toponymie: ${topo.counts.places} lieux (${Object.entries(topo.counts.placeClasses || {}).map(([k, v]) => `${k} ${v}`).join(', ')}), ${topo.counts.peaks} montagnes/collines (${topo.counts.peakSummits} sommets, ${topo.counts.hills} collines), ${topo.counts.lakes} lacs, ${topo.counts.rivers} rivières (${topo.counts.water} libellés d’eau)`);
+  }
+}
+
 if (manifest.imagery) {
   const sources = manifest.imagery.sources || [];
   ok(sources.length >= 3, 'il faut au moins 3 sources d’imagerie');
@@ -97,7 +114,7 @@ if (manifest.basins) {
   }
 }
 
-const total = [manifest.dem.heightUrl, manifest.dem.normalUrl, ...(manifest.imagery?.sources || []).map((s) => s.url), manifest.water?.maskUrl, manifest.streets?.url, ...manifest.vectors.zooms.map((z) => z.url), manifest.basins?.url, manifest.basins?.textureUrl]
+const total = [manifest.dem.heightUrl, manifest.dem.normalUrl, ...(manifest.imagery?.sources || []).map((s) => s.url), manifest.water?.maskUrl, manifest.streets?.url, manifest.toponyms?.url, ...manifest.vectors.zooms.map((z) => z.url), manifest.basins?.url, manifest.basins?.textureUrl]
   .filter(Boolean).reduce((sum, url) => sum + (fs.existsSync(fileFor(url)) ? fs.statSync(fileFor(url)).size : 0), 0);
 console.log(`  données: ${(total / 1048576).toFixed(1)} Mo, ${manifest.vectors.zooms.length} zooms vectoriels, ${manifest.basins?.basinCount ?? 0} bassins`);
 if (errors.length) {

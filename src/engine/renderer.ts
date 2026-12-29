@@ -13,7 +13,7 @@ import { Heightfield } from '../sources/heightfield';
 import { fetchBinary, fetchHmpk, fetchImage, fetchJson, pickVectorZoom } from '../sources/dataset';
 import { BasinIndex } from '../sources/basin-index';
 import { sunDirection } from './gl';
-import type { AppState, CameraPreset, Manifest, ProbeInfo, RoadName, VectorPackMeta } from '../types';
+import type { AppState, CameraPreset, Manifest, ProbeInfo, RoadName, ToponymsData, VectorPackMeta } from '../types';
 import type { CameraApi, OverlayFrame, PluginApi, TerrainApi } from '../plugin-api';
 
 export interface FrameStats {
@@ -58,9 +58,13 @@ export class HypermapRenderer {
   time = 0;
   probe: ProbeInfo | null = null;
   streetLabels: RoadName[] = [];
+  toponyms: ToponymsData | null = null;
   get wantedVectorZoom(): number { return this.wantedZoom; }
   get activeVectorZoom(): number { return this.activeZoom; }
   private probeScreen: { x: number; y: number } | null = null;
+  private overlayVisibleBBox: [number, number, number, number] | null = null;
+  private overlayVisibleSig = '';
+  private overlayVisibleAt = 0;
 
   private raf = 0;
   private lastNow = 0;
@@ -180,6 +184,12 @@ export class HypermapRenderer {
           .then((data) => Array.isArray(data.labels) ? data.labels : [])
           .catch((err) => { console.warn('[HyperMap] noms de rues indisponibles:', err); return []; })
       : Promise.resolve([] as RoadName[]);
+    const topoCfg = m.toponyms;
+    const topoP = topoCfg
+      ? fetchJson<ToponymsData>(topoCfg.url)
+          .then((data) => ({ places: Array.isArray(data.places) ? data.places : [], peaks: Array.isArray(data.peaks) ? data.peaks : [], water: Array.isArray(data.water) ? data.water : [], counts: data.counts, source: data.source }))
+          .catch((err) => { console.warn('[HyperMap] toponymie indisponible:', err); return null; })
+      : Promise.resolve(null);
     const overlaySourcesP = fetchJson<{ sources: OverlaySourceMeta[]; hdImagery?: { sources: string[]; maxDistanceKm: number; tileSources?: Record<string, { maxZoom: number; tileSize?: number }> } }>('/api/overlays/sources')
       .then((data) => ({ sources: Array.isArray(data.sources) ? data.sources : [], hdImagery: data.hdImagery }))
       .catch(() => ({ sources: [] as OverlaySourceMeta[], hdImagery: undefined }));
@@ -191,6 +201,7 @@ export class HypermapRenderer {
     this.activeZoom = info.zoom;
     await basinP;
     this.streetLabels = await streetsP;
+    this.toponyms = await topoP;
     const overlayInfo = await overlaySourcesP;
     const domainDegrees = { west: this.domain.west, south: this.domain.south, east: this.domain.east, north: this.domain.north };
     const notifyData = (message: string) => this.callbacks.onNotice?.(message, 'error');
@@ -206,6 +217,9 @@ export class HypermapRenderer {
     this.builtinOverlay.getBasinLabels = () => this.basins.labelsMeta?.labels ?? null;
     this.builtinOverlay.getStreetLabels = () => this.streetLabels;
     this.builtinOverlay.getDetailLabels = () => this.detailLayer.labels;
+    this.builtinOverlay.getToponymPlaces = () => this.toponyms?.places ?? null;
+    this.builtinOverlay.getToponymPeaks = () => this.toponyms?.peaks ?? null;
+    this.builtinOverlay.getWaterLabels = () => this.toponyms?.water ?? null;
     this.overlay.register(this.builtinOverlay as any, 'builtin');
     this.attachInput();
     progress('Prêt.', 1);
@@ -312,6 +326,13 @@ export class HypermapRenderer {
     const self = this;
     const domain = this.domain;
     const exag = state.exaggeration;
+    const nowMs = performance.now();
+    const viewSig = `${pose.targetX.toFixed(1)},${pose.targetY.toFixed(1)},${pose.distance.toFixed(1)},${pose.yaw.toFixed(0)},${pose.pitch.toFixed(0)}`;
+    if (viewSig !== this.overlayVisibleSig || nowMs - this.overlayVisibleAt > 450) {
+      this.overlayVisibleBBox = this.computeVisibleOverlayBBox(pose);
+      this.overlayVisibleSig = viewSig;
+      this.overlayVisibleAt = nowMs;
+    }
     const project = (lon: number, lat: number, liftMeters = 0) => {
       const x = (lon - domain.west) * domain.kLon, y = (lat - domain.south) * domain.kLat;
       const z = (self.heightfield.sampleUV((lon - domain.west) / (domain.east - domain.west), (lat - domain.south) / (domain.north - domain.south)) + liftMeters) * 0.001 * exag;
@@ -326,6 +347,7 @@ export class HypermapRenderer {
       toLonLat: (u, v) => ({ lon: domain.west + u * (domain.east - domain.west), lat: domain.south + v * (domain.north - domain.south) }),
       camera: this.cameraApi(),
       terrain: this.terrainApi(),
+      visibleBBox: this.overlayVisibleBBox,
     };
   }
 

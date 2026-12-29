@@ -1,5 +1,5 @@
 import type { OverlayFrame } from '../plugin-api';
-import type { BasinLabel, Place, ProbeInfo, RoadName, VectorPackMeta } from '../types';
+import type { BasinLabel, Peak, Place, ProbeInfo, RoadName, VectorPackMeta, WaterLabel } from '../types';
 import type { DetailLabel } from '../layers/detail-layer';
 import { formatNumberFr } from '../core/math';
 
@@ -24,8 +24,14 @@ export class BuiltinOverlay {
   getBasinLabels: () => BasinLabel[] | null = () => null;
   getStreetLabels: () => RoadName[] = () => [];
   getDetailLabels: () => DetailLabel[] = () => [];
+  getToponymPlaces: () => Place[] | null = () => null;
+  getToponymPeaks: () => Peak[] | null = () => null;
+  getWaterLabels: () => WaterLabel[] | null = () => null;
   /** Statistiques exposées pour les tests e2e et le débogage. */
   cityLabelsPlaced = 0;
+  peakLabelsPlaced = 0;
+  private waterSplitCache: { src: WaterLabel[]; lakes: WaterLabel[]; rivers: WaterLabel[] } | null = null;
+  waterLabelsPlaced = 0;
   roadLabelsPlaced = 0;
   roadLabelsSample: string[] = [];
   probe: ProbeInfo | null = null;
@@ -54,69 +60,97 @@ export class BuiltinOverlay {
     const vec = this.getVectorMeta();
     const z = vec?.zoom ?? 8;
 
-    // --- Lieux
+    // --- Lieux : tous les noms de villes, villages, hameaux et lieux-dits (liste toponymique complète).
+    //     Les villes et villages sont placés en premier et gardent la priorité sur les rues et l'eau.
+    const viewBox: [number, number, number, number] = frame.visibleBBox
+      ? [frame.visibleBBox[0] - 0.02 * (frame.domain.east - frame.domain.west), frame.visibleBBox[1] - 0.02 * (frame.domain.north - frame.domain.south), frame.visibleBBox[2] + 0.02 * (frame.domain.east - frame.domain.west), frame.visibleBBox[3] + 0.02 * (frame.domain.north - frame.domain.south)]
+      : [frame.domain.west, frame.domain.south, frame.domain.east, frame.domain.north];
+    const inView = (lon: number, lat: number) => lon >= viewBox[0] && lon <= viewBox[2] && lat >= viewBox[1] && lat <= viewBox[3];
     if (state.places && vec) {
-      const limit = z <= 6 ? 9 : z <= 7 ? 14 : z <= 8 ? 24 : z <= 9 ? 34 : z <= 10 ? 50 : 70;
-      const allowed = (p: Place) => p.cls === 'city' || p.cls === 'town' || (z >= 10 && p.cls === 'village') || (z >= 11 && p.cls === 'hamlet');
-      const candidates = vec.meta.places.filter(allowed).sort((a, b) => a.rank - b.rank || b.capital - a.capital);
+      const topoPlaces = this.getToponymPlaces();
+      const source = topoPlaces && topoPlaces.length ? topoPlaces : vec.meta.places;
+      const ordered = topoPlaces && topoPlaces.length ? source : [...source].sort((a, b) => a.rank - b.rank || b.capital - a.capital || a.name.localeCompare(b.name, 'fr'));
+      const allowed = (p: Place): boolean => {
+        if (p.cls === 'city' || p.cls === 'town') return true;
+        if (p.cls === 'village') return z >= 9;
+        if (p.cls === 'hamlet') return z >= 10;
+        if (p.cls === 'locality' || p.cls === 'isolated_dwelling') return z >= 11;
+        return false;
+      };
       ctx.textBaseline = 'alphabetic';
       ctx.lineJoin = 'round';
-      let placedPlaces = 0;
+      let placedPlaces = 0, rejected = 0, attempts = 0;
+      const maxPlaced = 220;
       this.cityLabelsPlaced = 0;
-      for (const p of candidates) {
-        if (placedPlaces >= limit) break;
+      for (const p of ordered) {
+        if (placedPlaces >= maxPlaced || rejected > 450 || attempts >= 650) break;
+        if (!allowed(p) || !inView(p.lon, p.lat)) continue;
+        attempts++;
         const pr = frame.project(p.lon, p.lat, 0);
-        if (!pr.visible || pr.x < 30 || pr.x > w - 30 || pr.y < 80 || pr.y > h - 60) continue;
-        const isCity = p.cls === 'city';
-        const isTown = p.cls === 'town';
-        const size = isCity ? 14 : isTown ? 12.5 : p.cls === 'village' ? 11.2 : 10.2;
-        const weight = isCity ? 700 : isTown ? 600 : 500;
+        if (!pr.visible || pr.x < 30 || pr.x > w - 30 || pr.y < 80 || pr.y > h - 60) { rejected++; continue; }
+        const cls = p.cls;
+        const isCity = cls === 'city', isTown = cls === 'town', isVillage = cls === 'village', isHamlet = cls === 'hamlet';
+        const size = isCity ? 14 : isTown ? 12.5 : isVillage ? 11.2 : isHamlet ? 10.2 : cls === 'locality' ? 9.6 : 9.2;
+        const weight = isCity ? 700 : isTown ? 600 : isVillage ? 550 : isHamlet ? 500 : 450;
         ctx.font = `${weight} ${size}px ${FONT_STACK}`;
         const tw = ctx.measureText(p.name).width;
-        const dotR = isCity ? 3.4 : isTown ? 2.6 : 2;
+        if (tw > 200) { rejected++; continue; }
+        const dotR = isCity ? 3.4 : isTown ? 2.6 : isVillage ? 2 : isHamlet ? 1.6 : 1.1;
         const lx = pr.x + dotR + 4, ly = pr.y + size * 0.34;
-        if (!reserve(lx, ly, tw, size, 'left')) continue;
-        // Halo sombre pour la lisibilité sur neige, forêt ou eau.
-        ctx.lineWidth = isCity ? 3.4 : 2.8;
+        if (!reserve(lx, ly, tw, size, 'left')) { rejected++; continue; }
+        ctx.lineWidth = isCity ? 3.4 : isTown ? 3 : 2.6;
         ctx.strokeStyle = 'rgba(8, 14, 20, 0.82)';
         ctx.strokeText(p.name, lx, ly);
-        ctx.fillStyle = isCity ? '#ffffff' : '#eef4f8';
+        ctx.fillStyle = isCity ? '#ffffff' : isTown ? '#f4f8fb' : isVillage ? '#e9f1f7' : '#dde8f0';
         ctx.fillText(p.name, lx, ly);
         ctx.beginPath();
         ctx.arc(pr.x, pr.y, dotR, 0, Math.PI * 2);
-        ctx.fillStyle = isCity ? '#ffd27a' : '#f1f5f8';
+        ctx.fillStyle = isCity ? '#ffd27a' : isTown ? '#f1f5f8' : '#d7e4ee';
         ctx.fill();
-        ctx.lineWidth = 1.2;
-        ctx.strokeStyle = 'rgba(8, 14, 20, 0.85)';
-        ctx.stroke();
+        if (isCity || isTown) {
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = 'rgba(8, 14, 20, 0.85)';
+          ctx.stroke();
+        }
         placedPlaces++;
+        rejected = 0;
       }
       this.cityLabelsPlaced = placedPlaces;
     }
 
-    // --- Sommets
+    // --- Montagnes et collines : tous les sommets et collines nommés (altitude OSM ou MNT).
+    this.peakLabelsPlaced = 0;
     if (state.peaks && vec) {
-      const minEle = z <= 7 ? 900 : z <= 8 ? 720 : z <= 9 ? 520 : z <= 10 ? 350 : 0;
-      const limit = z <= 7 ? 6 : z <= 8 ? 8 : z <= 9 ? 11 : z <= 10 ? 14 : 18;
-      const peaks = vec.meta.peaks.filter((p) => p.ele >= minEle).sort((a, b) => b.ele - a.ele);
+      const topoPeaks = this.getToponymPeaks();
+      const source = topoPeaks && topoPeaks.length ? topoPeaks : vec.meta.peaks;
+      const ordered = topoPeaks && topoPeaks.length ? source : [...source].sort((a, b) => b.ele - a.ele);
+      const minEle = z <= 7 ? 900 : z <= 8 ? 650 : z <= 9 ? 350 : 0;
+      let placedPeaks = 0, rejected = 0, attempts = 0;
+      const maxPlaced = 140;
       ctx.textBaseline = 'middle';
-      ctx.font = `600 10.6px ${FONT_STACK}`;
       ctx.lineJoin = 'round';
-      let placedPeaks = 0;
-      for (const p of peaks) {
-        if (placedPeaks >= limit) break;
+      for (const p of ordered) {
+        if (placedPeaks >= maxPlaced || rejected > 400 || attempts >= 450) break;
+        if (minEle > 0 && p.ele < minEle) break; // liste triée par altitude décroissante
+        if (!inView(p.lon, p.lat)) continue;
+        attempts++;
         const pr = frame.project(p.lon, p.lat, 0);
-        if (!pr.visible || pr.x < 30 || pr.x > w - 30 || pr.y < 80 || pr.y > h - 60) continue;
-        const label = `${p.name} · ${formatNumberFr(p.ele)} m`;
+        if (!pr.visible || pr.x < 30 || pr.x > w - 30 || pr.y < 80 || pr.y > h - 60) { rejected++; continue; }
+        const isHill = p.cls === 'hill';
+        const label = p.ele > 0 ? `${p.name} · ${formatNumberFr(p.ele)} m` : p.name;
+        const size = isHill ? 10 : 10.6;
+        ctx.font = `${isHill ? 550 : 650} ${size}px ${FONT_STACK}`;
         const tw = ctx.measureText(label).width;
-        const lx = pr.x + 9, ly = pr.y - 8;
-        if (!reserve(lx, ly, tw, 11, 'left')) continue;
+        if (tw > 210) { rejected++; continue; }
+        const lx = pr.x + (isHill ? 8 : 9), ly = pr.y - 8;
+        if (!reserve(lx, ly, tw, 11, 'left')) { rejected++; continue; }
+        const r = isHill ? 4.4 : 5.2;
         ctx.beginPath();
-        ctx.moveTo(pr.x, pr.y - 5.2);
-        ctx.lineTo(pr.x + 5.2, pr.y + 3.2);
-        ctx.lineTo(pr.x - 5.2, pr.y + 3.2);
+        ctx.moveTo(pr.x, pr.y - r);
+        ctx.lineTo(pr.x + r, pr.y + r * 0.62);
+        ctx.lineTo(pr.x - r, pr.y + r * 0.62);
         ctx.closePath();
-        ctx.fillStyle = '#ffdca8';
+        ctx.fillStyle = isHill ? '#d3ecc3' : '#ffdca8';
         ctx.strokeStyle = 'rgba(8, 14, 20, 0.9)';
         ctx.lineWidth = 1.6;
         ctx.stroke();
@@ -124,10 +158,79 @@ export class BuiltinOverlay {
         ctx.lineWidth = 2.8;
         ctx.strokeStyle = 'rgba(8, 14, 20, 0.8)';
         ctx.strokeText(label, lx, ly);
-        ctx.fillStyle = '#ffeccf';
+        ctx.fillStyle = isHill ? '#e4f4d8' : '#ffeccf';
         ctx.fillText(label, lx, ly);
         placedPeaks++;
+        rejected = 0;
       }
+      this.peakLabelsPlaced = placedPeaks;
+    }
+
+    // --- Noms de lacs, réservoirs, rivières et ruisseaux (toponymie complète, priorité aux grandes étendues).
+    this.waterLabelsPlaced = 0;
+    if (state.waterNames) {
+      const water = this.getWaterLabels() ?? [];
+      if (!this.waterSplitCache || this.waterSplitCache.src !== water) {
+        const lakes: WaterLabel[] = [], rivers: WaterLabel[] = [];
+        for (const wl of water) (wl.kind === 'river' ? rivers : lakes).push(wl);
+        this.waterSplitCache = { src: water, lakes, rivers };
+      }
+      const { lakes, rivers } = this.waterSplitCache;
+      const detailWater = this.getDetailLabels().filter((l) => l.kind === 'water');
+      const dist = frame.pose.distance;
+      // À vue régionale, on ne projette que les grandes étendues (tri par score décroissant) ;
+      // en se rapprochant, le seuil descend jusqu'à 0 pour afficher tous les lacs et ruisseaux locaux.
+      const minWaterScore = dist > 500 ? 50 : dist > 300 ? 30 : dist > 150 ? 15 : dist > 75 ? 6 : dist > 35 ? 2 : 0;
+      const maxPlaced = 180;
+      const nameCount = new Map<string, number>();
+      let placedWater = 0;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      const tryWater = (name: string, lon: number, lat: number, kind: string, cls: string, score: number): number => {
+        if (placedWater >= maxPlaced) return 0;
+        if (cls === 'pond' && dist > 45) return 0;
+        if (kind === 'stream' && dist > 35) return 0;
+        if (!inView(lon, lat)) return 0;
+        if ((nameCount.get(name) ?? 0) >= 1) return 0;
+        const pr = frame.project(lon, lat, 0);
+        if (!pr.visible || pr.x < 36 || pr.x > w - 96 || pr.y < 80 || pr.y > h - 60) return 1;
+        const big = score >= 55;
+        const size = kind === 'stream' || cls === 'pond' ? 9.3 : big ? 11 : 10;
+        ctx.font = `italic ${big ? 650 : 600} ${size}px ${FONT_STACK}`;
+        const tw = ctx.measureText(name).width;
+        if (tw > 200) return 1;
+        if (!reserve(pr.x, pr.y, tw + 4, size + 1, 'center')) return 1;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(8, 14, 20, 0.78)';
+        ctx.strokeText(name, pr.x - tw / 2, pr.y);
+        ctx.fillStyle = kind === 'stream' ? '#c2e6fb' : '#cbeeff';
+        ctx.fillText(name, pr.x - tw / 2, pr.y);
+        nameCount.set(name, 1);
+        placedWater++;
+        this.waterLabelsPlaced = placedWater;
+        return 1;
+      };
+      // Passe 1 : lacs et réservoirs (tous les grands lacs ont leur chance avant les rivières).
+      // Passe 2 : rivières (ancrages répartis le long du cours). Passe 3 : ruisseaux locaux issus du détail.
+      const passes: Array<{ list: WaterLabel[]; maxAttempts: number; scoreGated: boolean }> = [
+        { list: lakes, maxAttempts: 280, scoreGated: true },
+        { list: rivers, maxAttempts: 320, scoreGated: true },
+      ];
+      for (const pass of passes) {
+        let attempts = 0;
+        for (const wl of pass.list) {
+          if (placedWater >= maxPlaced || attempts >= pass.maxAttempts) break;
+          if (pass.scoreGated && wl.score < minWaterScore) break; // listes triées par score décroissant
+          attempts += tryWater(wl.name, wl.lon, wl.lat, wl.kind, wl.cls, wl.score);
+        }
+      }
+      let streamAttempts = 0;
+      for (const dl of detailWater) {
+        if (placedWater >= maxPlaced || streamAttempts >= 120) break;
+        streamAttempts += tryWater(dl.name, dl.lon, dl.lat, 'stream', dl.cls || 'stream', 0);
+      }
+      ctx.textAlign = 'left';
     }
 
     // --- Libellés des bassins versants
@@ -175,7 +278,7 @@ export class BuiltinOverlay {
       for (const r of vec.meta.roadLabels ?? []) if (tierOf(r.cls) <= maxTier) candidates.push(r);
       if (useDetail) {
         // Détail local (z12–z14) : rues mineures/résidentielles, tertiaires, secondaires + noms de rivières/lacs.
-        for (const r of detailLabels) candidates.push({ name: r.name, lon: r.lon, lat: r.lat, cls: r.cls, kind: r.kind });
+        for (const r of detailLabels) if (r.kind !== 'water') candidates.push({ name: r.name, lon: r.lon, lat: r.lat, cls: r.cls, kind: r.kind });
       } else if (z >= 11) {
         for (const r of this.getStreetLabels()) if (tierOf(r.cls) <= maxTier) candidates.push(r);
       }

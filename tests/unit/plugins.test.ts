@@ -72,6 +72,12 @@ describe('PluginHost — plugins intégrés', () => {
     expect([store.get('cadastre'), store.get('grhq'), store.get('lidar')]).toEqual([true, true, true]);
     host.controls.find((c) => c.id === 'grhqOpacity')!.set?.(0.5);
     expect(store.get('grhqOpacity')).toBe(0.5);
+    // Noms de lacs et rivières (toponymie complète)
+    const waterNames = host.controls.find((c) => c.id === 'waterNames')!;
+    expect(waterNames.pluginId).toBe('hydrography');
+    expect(store.get('waterNames')).toBe(true);
+    waterNames.set?.(false);
+    expect(store.get('waterNames')).toBe(false);
     // Imagerie haute résolution découplée de la mosaïque régionale
     expect(store.get('hdImagery')).toBe(true);
     host.controls.find((c) => c.id === 'hdImagery')!.set?.(false);

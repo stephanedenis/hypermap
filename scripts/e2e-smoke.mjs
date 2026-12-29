@@ -66,6 +66,10 @@ try {
       controls: hm.host.controls.length, dem: [hm.manifest.dem.width, hm.manifest.dem.height], water: !!hm.manifest.water, basins: !!hm.manifest.basins,
       exag: hm.store.get('exaggeration'), exagLabel: document.getElementById('exag-value').textContent,
       streets: hm.manifest.streets?.count ?? 0, streetLabels: hm.renderer.streetLabels.length,
+      topo: hm.manifest.toponyms?.counts ?? null, topoPlaces: hm.renderer.builtinOverlay.getToponymPlaces()?.length ?? 0,
+      topoPeaks: hm.renderer.builtinOverlay.getToponymPeaks()?.length ?? 0, topoHills: (hm.renderer.builtinOverlay.getToponymPeaks() ?? []).filter((p) => p.cls === 'hill').length,
+      topoWater: hm.renderer.builtinOverlay.getWaterLabels()?.length ?? 0,
+      labelStats: { cities: hm.renderer.builtinOverlay.cityLabelsPlaced, peaks: hm.renderer.builtinOverlay.peakLabelsPlaced, water: hm.renderer.builtinOverlay.waterLabelsPlaced },
       imagerySources: hm.manifest.imagery?.sources.map((s) => s.id) ?? [], imageryActive: hm.renderer.terrain.currentImageryId,
       overlaySources: hm.renderer.overlayLayer.sources.map((s) => s.id),
       hud: document.getElementById('hud-left').textContent.replace(/\s+/g, ' ').trim(),
@@ -76,12 +80,23 @@ try {
   check('MNT 8192×4096 + eau + bassins + rues chargés', boot.dem[0] === 8192 && boot.dem[1] === 4096 && boot.water && boot.basins && boot.streets > 1000 && boot.streetLabels === boot.streets, `${boot.streets} noms de rues`);
   check('Exagération par défaut = 6×', boot.exag === 6 && boot.exagLabel.includes('6'), `valeur ${boot.exag}, affichage ${boot.exagLabel}`);
   check('9 plugins chargés (6 intégrés + 3 externes)', boot.plugins.length === 9 && boot.plugins.every((p) => p.endsWith(':loaded')), boot.plugins.join(', '));
-  check('Contrôles générés par les plugins', boot.groups.length === 8 && boot.controls >= 28, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
+  check('Contrôles générés par les plugins', boot.groups.length === 8 && boot.controls >= 29, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
+  check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
   check('Imagerie multi-sources (5) + couches optionnelles déclarées', boot.imagerySources.length === 5 && ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs'].every((id) => boot.imagerySources.includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar', `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')}`);
   check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap'), boot.overlays.join(', '));
   check('Scène rendue (patches + triangles)', boot.patches > 50 && /M triangles/.test(boot.hud), boot.hud);
 
   // Changement de source d'imagerie à chaud (contrôle select du plugin Altimétrie).
+  // Les noms de lacs et rivières peuvent être désactivés séparément.
+  const waterToggle = page.locator('[data-control="hydrography/waterNames"] .ctrl-toggle');
+  await waterToggle.click();
+  await page.waitForTimeout(450);
+  const waterOff = await page.evaluate(() => ({ state: window.hypermap.store.get('waterNames'), placed: window.hypermap.renderer.builtinOverlay.waterLabelsPlaced }));
+  await waterToggle.click();
+  await page.waitForTimeout(450);
+  const waterOn = await page.evaluate(() => ({ state: window.hypermap.store.get('waterNames'), placed: window.hypermap.renderer.builtinOverlay.waterLabelsPlaced }));
+  check('Noms de lacs et rivières désactivables et réactivables', waterOff.state === false && waterOff.placed === 0 && waterOn.state === true && waterOn.placed > 0, `désactivé : ${waterOff.placed} nom(s) ; réactivé : ${waterOn.placed} nom(s) d’eau`);
+
   const imagerySelect = page.locator('[data-control="altimetry/imagerySource"] select');
   await imagerySelect.selectOption('s2cloudless-2025');
   await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 's2cloudless-2025', null, { timeout: 15000 }).catch(() => {});

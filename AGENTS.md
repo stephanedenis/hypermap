@@ -9,6 +9,8 @@ Instructions pour les agents (DSH et autres) qui travaillent dans ce dépôt.
   noms de rues progressifs sans chevauchement (option désactivable),
   courbes de niveau, teinte altimétrique, **5 sources d’imagerie satellite** et **bassins versants HydroBASINS**,
   plus des couches optionnelles **Données Québec** (Cadastre, GRHQ, lits d’écoulement potentiels LiDAR).
+  **Toponymie complète** OSM : 13 457 villes/villages/lieux-dits, 8 797 montagnes/collines, 61 557 lacs et 4 221 rivières
+  (71 242 libellés d’eau), affichés progressivement sans chevauchement.
 - Le dépôt Git est `stephanedenis/hypermap` (GitHub, distant `origin`, branche `main`).
 - Le dossier est enregistré comme **workspace DSH « hypermap »** (visible dans la barre latérale de DSH Web/Desktop).
   Ce fichier `AGENTS.md` est la mémoire de projet lue au démarrage des sessions DSH.
@@ -23,7 +25,7 @@ npm run build && npm start  # build + serveur local sur http://127.0.0.1:4173
 npm run setup               # clone neuf : .venv Python + npm install + npm run data:build
 ```
 
-`data/` (≈ 530 Mo), `dist/`, `node_modules/` et `.venv/` sont **ignorés par Git** et générés localement.
+`data/` (≈ 540 Mo), `dist/`, `node_modules/` et `.venv/` sont **ignorés par Git** et générés localement.
 Ne jamais committer `data/`, `dist/`, `.venv/`, `node_modules/`.
 
 - Machine cible : station de travail Linux, 40 cœurs, 125 Go de RAM, **NVIDIA Quadro RTX 5000 16 Go**.
@@ -37,7 +39,7 @@ Ne jamais committer `data/`, `dist/`, `.venv/`, `node_modules/`.
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 43 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 45 vérifications) |
 | `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut les noms de rues z12) |
 | `npm run data:build -- manifest verify` | Réécrit seulement le manifeste puis vérifie les données |
 | `npm run benchmark` | Mesures FPS/triangles sur plusieurs résolutions et vues |
@@ -59,14 +61,14 @@ src/
   layers/overlay-layer.ts  couches optionnelles WMS/ArcGIS (Cadastre, GRHQ, LiDAR) : textures drapées + cache client
   layers/hd-imagery-layer.ts  tuiles natives HD Esri (z19) / EOX (z14) en mosaïque Web Mercator, overlay sous les couches DQ
   layers/detail-layer.ts   détail vectoriel z12–z14 (rues locales, ruisseaux, plans d’eau earcut, libellés) en rubans/mesh GPU
-  overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, sommets, bassins, rues, échelle)
+  overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, montagnes/collines, eau, bassins, rues)
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
   plugins/builtins.ts      6 plugins intégrés (altimétrie + source d’imagerie, hydrographie, voirie, repères, navigation, données Québec)
   ui/app-ui.ts             DOM : HUD, préréglages, contrôles générés par plugins, aide, notifications
 plugins/                   plugins externes chargés à chaud (sunlight, graticule, minimap)
 config/region.json         emprise, résolutions, zooms, préréglages caméra
 config/basins-*.json       palette et noms des bassins
-scripts/                   pipeline de données, e2e, benchmark, captures
+scripts/                   pipeline de données (dont fetch-toponyms.mjs : Overpass complet), e2e, benchmark, captures
 server/index.mjs           serveur local de production (statiques, gzip, Range, /api/plugins, /api/overlay*, /api/health)
 server/overlay-proxy.mjs   adaptateurs WMS/ArcGIS (Cadastre 2048 px, GRHQ, LiDAR) + tuiles/imagerie HD (Esri z19, EOX z14), /api/overlay*, /api/imagery-tile, /api/imagery-hd, cache data/cache/overlays
 server/detail-proxy.mjs    découpage des tuiles OpenFreeMap z12–z14 en rues/ruisseaux/plans d’eau/libellés, /api/detail
@@ -125,6 +127,17 @@ data/                      généré, ignoré par Git
   polygones d'eau OSM détaillés sont masqués (les couches officielles peintes dans le shader du terrain priment) ; la
   voirie statique z11 n'est masquée que si le détail couvre toute la vue (`detailCoversView`). Les noms de rues et d'eau
   du détail sont fournis à `BuiltinOverlay`, **après** le placement des villes/villages (priorité absolue des villes).
+- **Toponymie complète** : `scripts/fetch-toponyms.mjs` (Overpass, cache brut `data/cache/toponyms/`) écrit
+  `data/labels/toponyms.json` (listes `places`, `peaks`, `water` déjà triées par priorité ; 10,3 Mo). Le renderer le
+  charge via `manifest.toponyms` et expose `getToponymPlaces/getToponymPeaks/getWaterLabels` à `BuiltinOverlay`.
+  Ordre de priorité de placement : villes/villages → montagnes/collines → lacs/rivières → bassins → rues. Affichage
+  progressif : villes (city/town tous zooms, village z≥9, hamlet z≥10, locality/isolated z≥11), montagnes (seuils
+  d’altitude à z≤9, toutes à z≥10), eau (seuil de score décroissant avec la distance ; passes séparées lacs puis
+  rivières ; étangs/ruisseaux en vue rapprochée). Pour tenir 60 FPS, le rendu utilise `frame.visibleBBox` (cache ~450 ms
+  dans `buildOverlayFrame`) et des plafonds/tentatives (220 villes, 140 montagnes, 180 eaux) ; ne pas retirer ces
+  garde-fous sans mesurer les FPS. Les noms d’eau du détail z12–z14 ne sont ajoutés qu’en dernier (ruisseaux locaux).
+  Contrôles : `places/places`, `places/peaks` (« Montagnes et collines »), `hydrography/waterNames` (« Noms de lacs et
+  rivières »). La toponymie OSM est complète pour ce qui est nommé dans OSM, pas la toponymie officielle du Québec.
 - **Permalien** : `src/core/permalink.ts` encode la caméra (`lon,lat,dist,yaw,pitch,immediate=1,exag`) et les réglages
   non par défaut ; `main.ts` synchronise l’URL toutes les 400 ms (`history.replaceState`, pas de nouvelle entrée
   d’historique) sauf en rotation automatique, et relit les paramètres au démarrage (source d’imagerie validée contre le
@@ -179,6 +192,7 @@ Sources ouvertes, téléchargées avec cache dans `data/cache/` (ignoré) :
 | Imagerie 8192×4096 (5 sources) | Esri World Imagery z10 ; EOX Sentinel-2 cloudless 2025/2020 z10 ; NASA GIBS MODIS Terra 2024-09-15 z9 ; USGS NAIP z10 | `scripts/data/build-imagery.py` (filtre par ids en argument) | `data/raster/imagery-<id>.jpg`, `imagery.json` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
 | Noms de rues z12 | OpenFreeMap / OSM (tuiles z12 des localités) | `scripts/fetch-streets.mjs` | `data/labels/streets.json` (≈ 23 000 libellés) |
+| Toponymie complète | OpenStreetMap via Overpass API (lieux, montagnes/collines, lacs, rivières) | `scripts/fetch-toponyms.mjs` (cache `data/cache/toponyms/`) | `data/labels/toponyms.json` (10,3 Mo, listes pré-triées) |
 | Masque d'eau 8192×4096 | polygones eau OpenMapTiles z11 | `scripts/data/build-watermask.py` | `data/raster/water-mask.png` |
 | Bassins niveau 6 | HydroBASINS v1c (WWF/HydroSHEDS) | `scripts/data/build-basins.py`, `scripts/pack-basins.mjs` | `data/basins/*` |
 | Manifeste | orchestrateur | `scripts/build-data.mjs` | `data/manifest.json` |
@@ -195,12 +209,13 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 - `npm test` : 33 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
   OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, aspect en degrés, URL WMS/ArcGIS, HD et
   tuiles natives ; permalien : encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 43 points
-  (WebGL2 matériel, 9 plugins / 28 contrôles, 5 sources d’imagerie + changement à chaud, couches Données Québec via le
-  proxy, imagerie HD en tuiles natives z16 et découplée, test de pixels cadastre au-dessus du HD, détail z14
-  rues/ruisseaux/plans d’eau, priorité des villes sur les rues en détail z12, permalien (URL à jour + réouverture
-  directe avec GRHQ), sonde, 6× par défaut, clic gauche = pan, clic droit = orbite, zoom vers le curseur, noms de
-  villes/rues, boussole, zoom +/−, 2D/3D, préréglage Gaspésie, clavier, contrôles, 60×, export PNG, 4K).
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 45 points
+  (WebGL2 matériel, 9 plugins / 29 contrôles, toponymie complète chargée et noms d’eau désactivables, 5 sources
+  d’imagerie + changement à chaud, couches Données Québec via le proxy, imagerie HD en tuiles natives z16 et découplée,
+  test de pixels cadastre au-dessus du HD, détail z14 rues/ruisseaux/plans d’eau, priorité des villes sur les rues en
+  détail z12, permalien (URL à jour + réouverture directe avec GRHQ), sonde, 6× par défaut, clic gauche = pan, clic
+  droit = orbite, zoom vers le curseur, noms de villes/rues, boussole, zoom +/−, 2D/3D, préréglage Gaspésie, clavier,
+  contrôles, 60×, export PNG, 4K).
   En cas d'échec, le script nettoie le serveur et sort en code 1.
 - `npm run benchmark` : tableau FPS/triangles/tampon interne (Chrome headless, GPU matériel).
 - Les captures de `docs/screenshots/` sont régénérables par `npm run screenshots`.

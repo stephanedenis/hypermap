@@ -23,6 +23,11 @@ nécessaire pour utiliser l'application.
   des **plans d’eau et ruisseaux détaillés** (tuiles z12–z14) remplacent visuellement le masque régional ; les couches
   officielles **GRHQ** et **LiDAR** (peintes dans le shader) ont priorité et masquent le détail OSM pour éviter tout mélange
   de sources.
+- **Toponymie complète** : tous les noms de **villes, villages, hameaux et lieux-dits** (13 457), de **montagnes et
+  collines** (8 797 entrées : sommets et collines, altitude OSM ou MNT), de **lacs, réservoirs et étangs** (61 557) et de
+  **rivières** (4 221 rivières, 9 685 ancrages le long des cours ; 71 242 libellés d’eau au total), issus d’OpenStreetMap
+  (Overpass API) et affichés progressivement selon le zoom, sans chevauchement. Bascule dédiée « Noms de lacs et
+  rivières » ; les villes et villages gardent toujours la priorité sur les autres libellés.
 - **Imagerie satellite multi-sources** : cinq mosaïques locales 8192×4096 commutables à chaud — Esri World Imagery,
   Sentinel-2 cloudless 2025 et 2020 (EOX), NASA GIBS MODIS Terra (2024-09-15) et USGS NAIP + repli Esri. Le sélecteur
   « Source d’imagerie » se trouve dans le groupe *Altimétrie* ; le changement est immédiat et sans réseau. À zoom
@@ -38,12 +43,14 @@ nécessaire pour utiliser l'application.
   Saint-François, Hudson, Connecticut, Penobscot, Kennebec, Miramichi, Ristigouche, Saint-Jean…).
 - **Voirie** : autoroutes, routes nationales, régionales et tertiaires drapées sur le relief, avec contours sombres et
   remplissage, plus les frontières internationales et provinciales/États en pointillés.
-- **Repères** : villes et villages adaptés au zoom, sommets nommés avec altitude (corrigée depuis le MNT quand les
-  données OSM sont en pieds), **noms de rues progressifs** (23 367 libellés z12 en zone habitée, plus les grands axes
-  des packs z10/z11, et **rues locales nommées** issues du détail z12–z14 à zoom rapproché) placés sans chevauchement,
-  désactivables via l'option « Noms de rues ». **Les villes et villages ont toujours priorité sur les noms de rues et
-  d’eau** : leur rectangle est réservé en premier, un nom de rue en conflit est omis. Aucun libellé n'est placé sous la
-  barre latérale, les contrôles, la mini-carte ou le HUD.
+- **Repères** : **tous les noms de villes et villages** (plus hameaux et lieux-dits), **montagnes et collines** nommées
+  avec altitude (OSM corrigée depuis le MNT, complétée par le MNT si absente) et **tous les lacs et rivières nommés**,
+  affichés progressivement par zoom et par importance (taille du lac, longueur de la rivière, altitude, population) ;
+  **noms de rues progressifs** (23 367 libellés z12 en zone habitée, plus les grands axes z10/z11 et les rues locales
+  nommées du détail z12–z14 à zoom rapproché) placés sans chevauchement, désactivables via l'option « Noms de rues ».
+  **Les villes et villages ont toujours priorité** : leur rectangle est réservé en premier, puis montagnes/collines,
+  lacs/rivières, bassins, et enfin les noms de rues qui ne remplissent que l’espace restant. Aucun libellé n'est placé
+  sous la barre latérale, les contrôles, la mini-carte ou le HUD.
 - **Navigation façon Google Maps 3D** : clic gauche + glisser pour déplacer la carte, clic droit (ou bouton du milieu)
   + glisser pour pivoter/incliner, molette pour zoomer vers le curseur, double-clic pour voler vers un lieu ; contrôles
   à l'écran **+ / −**, **2D/3D** et **boussole** (retour au nord) ; clavier WASD/flèches et 8 points de vue prédéfinis.
@@ -52,13 +59,13 @@ nécessaire pour utiliser l'application.
   commandes, sources et points de vue.
 - **Plugins** : architecture inspirée de l'approche « couches + sources + providers » de `gods-eye-view`, adaptée à un
   moteur local. Six plugins intégrés et trois plugins externes chargés à chaud depuis `plugins/` sans recompilation
-  (28 contrôles, 8 groupes).
+  (29 contrôles, 8 groupes).
 - **Performance** : 60 images/s en 1080p et 1440p sur la Quadro RTX 5000 de la station, 4K avec résolution interne
   adaptative (voir [Performances](#performances)), rendu 2D natif superposé, aucune bibliothèque tierce dans le bundle.
 
 ## Démarrage rapide
 
-Les données locales (`data/`, ≈ 530 Mo) sont déjà présentes dans ce dossier de travail. Pour lancer l'application :
+Les données locales (`data/`, ≈ 540 Mo) sont déjà présentes dans ce dossier de travail. Pour lancer l'application :
 
 ```bash
 npm run build
@@ -119,9 +126,10 @@ supplémentaires, puis les mises en cache.
 | `F` | Plein écran |
 
 La barre latérale regroupe l'exagération du relief et les contrôles **générés par les plugins** : altimétrie
-(hypsométrie, imagerie et **source d’imagerie**), courbes de niveau, eau et rivières, bassins versants (activation,
-opacité, libellés), routes et frontières, villes, sommets et **noms de rues** (désactivables), **Données Québec**
-(Cadastre, GRHQ, LiDAR et leurs opacités), plus les réglages du soleil, la graticule et la mini-carte. Le bas de
+(hypsométrie, imagerie, **imagerie haute résolution**, **source d’imagerie**), courbes de niveau, eau et rivières,
+**noms de lacs et rivières**, bassins versants (activation, opacité, libellés), routes et frontières, villes et villages,
+**montagnes et collines**, **noms de rues** (désactivables), **Données Québec** (Cadastre, GRHQ, LiDAR et leurs
+opacités), plus les réglages du soleil, la graticule et la mini-carte. Le bas de
 l'écran affiche les performances (FPS, millions de triangles, résolution du tampon, zoom vectoriel actif) et la sonde
 sous le curseur.
 
@@ -216,6 +224,31 @@ tant qu’elles sont désactivées.
 | Cadastre du Québec (zoom maximal) | Lits d’écoulement LiDAR (Lac-Saint-Jean) | GRHQ (Gaspésie) |
 |---|---|---|
 | ![Cadastre](docs/screenshots/cadastre.jpg) | ![LiDAR](docs/screenshots/lidar.jpg) | ![GRHQ](docs/screenshots/grhq.jpg) |
+
+### Toponymie complète : villes, montagnes, collines, lacs et rivières
+
+Les libellés ne se limitent plus aux 900 lieux / 600 sommets des packs vectoriels : `scripts/fetch-toponyms.mjs`
+interroge l’API Overpass d’OpenStreetMap (réponses brutes mises en cache dans `data/cache/toponyms/`) et produit
+`data/labels/toponyms.json` (10,3 Mo) :
+
+| Catégorie | Contenu | Traitement |
+|---|---|---|
+| **Villes et villages** | 13 457 entrées : `city` 98, `town` 593, `village` 3 973, `hamlet` 3 459, `locality` 5 277, `isolated_dwelling` 57 | Déduplication par nom et proximité (~3 km), tri classe → population → nom |
+| **Montagnes et collines** | 8 797 entrées (`natural=peak` 8 665, `natural=hill/ridge` 132), altitude OSM corrigée (pieds/aberrations) ou complétée depuis le MNT | Tri altitude décroissante ; altitudes affichées pour les sommets et collines |
+| **Lacs et rivières** | 61 557 lacs/réservoirs/étangs nommés (`natural=water`, `water=lake/reservoir/pond`) + 4 221 rivières (`waterway=river`/`water=river`, 9 685 ancrages répartis le long des cours, un par ~8 km) = 71 242 libellés d’eau | Lacs triés par taille (aire de la bbox), rivières par étendue ; scores comparables pour la priorité |
+
+Affichage progressif et performance :
+- les listes sont chargées une fois avec le manifeste (`manifest.toponyms`) et pré-triées ; le rendu utilise l’emprise
+  visible (`frame.visibleBBox`, calculée en cache ~450 ms) pour ne projeter que les libellés de la vue ;
+- **villes** : `city`/`town` à tous les zooms, `village` dès z9, `hamlet` dès z10, `locality`/`isolated_dwelling` dès z11 ;
+- **montagnes/collines** : filtre d’altitude à vue régionale (≥ 900 m à z≤7, ≥ 650 m à z8, ≥ 350 m à z9, toutes à z≥10) ;
+- **eau** : seuil de score décroissant avec la distance (≥ 50 à > 500 km, ≥ 30 à > 300 km, ≥ 15 à > 150 km, ≥ 6 à > 75 km,
+  ≥ 2 à > 35 km, 0 en deçà) ; passages séparés **lacs puis rivières** pour que les grands lacs aient leur chance avant les
+  longues rivières ; étangs et ruisseaux locaux réservés aux vues rapprochées ; les noms venant du détail z12–z14 sont
+  ajoutés en dernier ;
+- chaque famille a un plafond de placement et de tentatives (ex. 220 villes, 140 montagnes, 180 noms d’eau) pour
+  préserver 60 FPS ; les libellés en conflit sont omis et réapparaissent en zoomant/déplaçant la vue ; ils sont
+  désactivables par les contrôles « Villes et villages », « Montagnes et collines » et « Noms de lacs et rivières ».
 
 ### Paramètres d'URL
 
@@ -358,6 +391,7 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Imagerie (5 sources) | Esri World Imagery z10, EOX Sentinel-2 cloudless 2025 et 2020 z10, NASA GIBS MODIS Terra 2024-09-15 z9, USGS NAIP z10 | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud, repli Esri pour les tuiles sans données | `data/raster/imagery-<id>.jpg` (5 fichiers, 36 Mo), `imagery.json` (8192×4096) |
 | Vecteurs | OpenFreeMap / OpenMapTiles / OpenStreetMap, z6 à z11 | Découpage MVT, simplification Douglas-Peucker (0,1 km à z11 pour l'eau), filtrage des petits plans d'eau, rubans, lieux, sommets, noms de routes (z10/z11) | `data/vectors/z6..z11.hmpk` (2,9 Mo à 190 Mo) |
 | Noms de rues | OpenFreeMap / OpenStreetMap, tuiles z12 des zones habitées | 15 860 tuiles z12 (parents z11 avec localité), extraction des classes carrossables hors jonctions/tunnels, dédoublonnage | `data/labels/streets.json` (23 367 libellés, 1,6 Mo) |
+| Toponymie complète | OpenStreetMap via Overpass API (villes/villages, montagnes/collines, lacs, rivières) | Requêtes Overpass en cache `data/cache/toponyms/`, dédoublonnage, tri de priorité, altitude MNT complémentaire | `data/labels/toponyms.json` (10,3 Mo : 13 457 lieux, 8 797 montagnes/collines, 71 242 libellés d’eau) |
 | Eau | Polygones `water` OpenMapTiles z11 | Rasterisation 8192×4096, trous (îles) préservés | `data/raster/water-mask.png` |
 | Bassins versants | HydroBASINS v1c niveau 6 (WWF / HydroSHEDS), 160 bassins dans l'emprise | Découpage, noms, palette, texture de couleurs 4096×2048, contours densifiés | `data/basins/basin-colors.png`, `basins.hmpk`, `basins.json` |
 | Manifeste | Orchestrateur | Tailles, zooms, préréglages, sources d’imagerie, attributions | `data/manifest.json` |
@@ -426,7 +460,7 @@ reproductible.
 npm test             # 33 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 43 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 45 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
@@ -437,7 +471,8 @@ villes/villages sur les noms de rues**, option « Noms de rues » désactivable,
 boussole, boutons + / −, bascule 2D/3D, clavier, contrôles des plugins, exagération 60×, export PNG téléchargé, API et
 affichage effectif des trois couches Données Québec (Cadastre, LiDAR, GRHQ), **imagerie HD en tuiles natives (z16,
 ~308 tuiles, mosaïque 5632×3584) et bascule découplée**, **test de pixels prouvant que le cadastre est dessiné au-dessus
-de l’imagerie HD**, **détail z14 (rues, ruisseaux, plans d’eau, libellés)**, **permalien (URL mise à jour et réouverture
+de l’imagerie HD**, **détail z14 (rues, ruisseaux, plans d’eau, libellés)**, **toponymie complète (13 457 lieux, 8 797
+montagnes/collines, 61 557 lacs, 4 221 rivières) et bascule des noms d’eau**, **permalien (URL mise à jour et réouverture
 directe de la même vue avec la GRHQ active)**, résolution adaptative en 4K et absence d’erreurs console.
 
 ## Limites et choix assumés
@@ -470,6 +505,11 @@ directe de la même vue avec la GRHQ active)**, résolution adaptative en 4K et 
   ±3,6 km autour de la cible ; ses limites cyan (opacité 70 % par défaut) restent denses dans les quartiers à petits lots et
   l’opacité est réglable ; les lits LiDAR ne sont disponibles que dans les secteurs acquis et à ≤ 32 km ; la GRHQ
   est disponible jusqu’à 450 km. Ces couches sont désactivées par défaut et n’ont aucun coût lorsqu’elles sont masquées.
+- **Toponymie** : elle rassemble tout ce qui est **nommé dans OpenStreetMap** dans l’emprise (certains petits lacs ou
+  collines sans nom OSM n’apparaissent donc pas, et les noms peuvent différer de la toponymie officielle du Québec).
+  L’affichage est progressif : à une échelle donnée, seuls les libellés qui tiennent sans chevauchement et parmi les
+  plus importants sont dessinés ; zoomer ou déplacer la vue révèle les autres. Les libellés d’eau à vue régionale sont
+  limités aux grands lacs et rivières (seuil de score), tous les lacs/ruisseaux locaux apparaissant en vue rapprochée.
 - **Détail vectoriel et sources hydrographiques** : le détail z12–z14 (rues locales, ruisseaux, plans d’eau, libellés)
   provient d’OpenMapTiles/OSM, téléchargé à la demande et mis en cache localement ; la première vue d’une zone nécessite
   Internet. Il peut différer de quelques mètres des données officielles : pour une hydrographie et un cadastre cohérents,
@@ -500,7 +540,7 @@ src/            application TypeScript (WebGL2, plugins, UI)
 plugins/        plugins externes chargés à chaud
 config/         emprise, préréglages, palette et noms des bassins
 scripts/        pipeline de données, tests e2e, benchmark, captures
-server/         serveur local de production + overlay-proxy.mjs (WMS/ArcGIS + HD) et detail-proxy.mjs (tuiles z12–z14)
+server/         serveur local de production + overlay-proxy.mjs (WMS/ArcGIS + tuiles HD) et detail-proxy.mjs (tuiles z12–z14)
 tests/          tests unitaires Vitest
 docs/           captures d'écran
 AGENTS.md       instructions agents / mémoire du workspace DSH
@@ -515,7 +555,8 @@ AGENTS.md       instructions agents / mémoire du workspace DSH
 - **Données Québec (couches optionnelles)** : © Gouvernement du Québec — Cadastre du Québec (lots rénovés, ministère
   de l’Énergie et des Ressources naturelles / MERN) ; Géobase du réseau hydrographique du Québec (GRHQ, MRNF/MELCCFP) ;
   lits d’écoulement potentiels issus du LiDAR (MRNF).
-- **Vecteurs** : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap (données OSM sous ODbL).
+- **Vecteurs et toponymie** : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap (données OSM sous ODbL ; les
+  noms de villes/villages, montagnes/collines, lacs/rivières proviennent d’Overpass/OSM).
 - **Bassins versants** : HydroBASINS v1c — WWF / HydroSHEDS (niveau 6).
 
 Le code de l'application est publié sous licence MIT (voir [`LICENSE`](LICENSE)) ; cette licence ne couvre pas les

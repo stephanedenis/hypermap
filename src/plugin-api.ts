@@ -39,6 +39,8 @@ export interface OverlayFrame {
   toLonLat(u: number, v: number): { lon: number; lat: number };
   camera: CameraApi;
   terrain: TerrainApi;
+  /** Emprise géographique visible approximative (pour préfiltre spatial des libellés). */
+  visibleBBox?: [number, number, number, number] | null;
 }
 export interface OverlayDef {
   id: string;

@@ -21,6 +21,7 @@ if (want('dem')) run('MNT', 'node', ['scripts/py.mjs', 'scripts/data/build-dem.p
 if (want('imagery')) run('Imagerie satellite', 'node', ['scripts/py.mjs', 'scripts/data/build-imagery.py']);
 if (want('vectors')) run('Tuiles vectorielles', 'node', ['scripts/fetch-vectors.mjs']);
 if (want('streets')) run('Noms de rues (tuiles z12 des localités)', 'node', ['scripts/fetch-streets.mjs']);
+if (want('toponyms')) run('Toponymie complète (villes, montagnes/collines, lacs, rivières)', 'node', ['scripts/fetch-toponyms.mjs']);
 if (want('watermask')) run('Masque d\'eau', 'node', ['scripts/py.mjs', 'scripts/data/build-watermask.py']);
 if (want('basins')) {
   run('Bassins versants (découpage)', 'node', ['scripts/py.mjs', 'scripts/data/build-basins.py']);
@@ -45,6 +46,8 @@ function writeManifest() {
   const waterMaskExists = fs.existsSync(waterMaskFile);
   const streetsInfo = readJson(path.join(ROOT, 'data/labels/streets.json'));
   const streetsFile = path.join(ROOT, 'data/labels/streets.json');
+  const topoInfo = readJson(path.join(ROOT, 'data/labels/toponyms.json'));
+  const topoFile = path.join(ROOT, 'data/labels/toponyms.json');
   const manifest = {
     version: 1,
     generatedAt: new Date().toISOString(),
@@ -71,11 +74,12 @@ function writeManifest() {
       level: basinsInfo.level, attribution: basinsInfo.attribution, basinCount: basinsInfo.polygons.length, labelCount: basinsInfo.labels.length,
     } : null,
     streets: streetsInfo ? { url: '/data/labels/streets.json', bytes: size(streetsFile), count: streetsInfo.labels.length, sourceZoom: streetsInfo.sourceZoom, labelZoom: streetsInfo.labelZoom, classes: streetsInfo.classes } : null,
+    toponyms: topoInfo ? { url: '/data/labels/toponyms.json', bytes: size(topoFile), count: (topoInfo.places?.length ?? 0) + (topoInfo.peaks?.length ?? 0) + (topoInfo.water?.length ?? 0), counts: topoInfo.counts, source: topoInfo.source } : null,
     camera: region.camera,
     attributions: [
       'Relief : Terrain Tiles (Terrarium) — AWS Open Data / Mapzen',
       ...(imagery && Array.isArray(imagery.sources) ? imagery.sources.map((src) => `Imagerie (${src.name}) : ${src.attribution}`) : []),
-      'Vecteurs et noms de rues : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap',
+      'Vecteurs, noms de rues et toponymie (villes, montagnes/collines, lacs, rivières) : © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap',
       basinsInfo ? 'Bassins versants : HydroBASINS v1c — WWF / HydroSHEDS' : null,
       'Couches optionnelles Données Québec : Cadastre du Québec, GRHQ et lits d’écoulement potentiels LiDAR — © Gouvernement du Québec',
     ].filter(Boolean),

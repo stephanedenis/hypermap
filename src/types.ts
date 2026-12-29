@@ -19,11 +19,16 @@ export interface Manifest {
   imagery: { width: number; height: number; defaultSource: string; sources: ImagerySource[] } | null;
   water: { maskUrl: string; width: number; height: number; zoom: number; bytes: number; polygonCount: number } | null;
   streets: { url: string; bytes: number; count: number; sourceZoom: number; labelZoom: number; classes: string[] } | null;
+  toponyms: { url: string; bytes: number; count: number; counts: ToponymCounts; source?: string } | null;
   vectors: { url: string; attribution: string; zooms: VectorZoomSummary[] };
   basins: { url: string; metaUrl: string; textureUrl: string; bytes: number; level: number; attribution: string; basinCount: number; labelCount: number } | null;
   camera: CameraConfig;
   attributions: string[];
 }
+
+export interface ToponymCounts { places: number; peaks: number; peakSummits?: number; hills: number; lakes: number; rivers: number; riverAnchors?: number; water: number; placeClasses?: Record<string, number> }
+export interface WaterLabel { name: string; lon: number; lat: number; kind: 'lake' | 'river' | 'stream'; cls: string; score: number; size?: number; span?: number }
+export interface ToponymsData { source?: string; generatedAt?: string; counts?: ToponymCounts; places: Place[]; peaks: Peak[]; water: WaterLabel[] }
 
 export interface AppState {
   exaggeration: number;
@@ -42,6 +47,7 @@ export interface AppState {
   places: boolean;
   peaks: boolean;
   roadNames: boolean;
+  waterNames: boolean;
   sunAzimuth: number;
   sunElevation: number;
   autoRotate: boolean;
@@ -72,6 +78,7 @@ export const DEFAULT_STATE: AppState = {
   places: true,
   peaks: true,
   roadNames: true,
+  waterNames: true,
   sunAzimuth: 315,
   sunElevation: 38,
   autoRotate: false,
@@ -87,7 +94,7 @@ export const DEFAULT_STATE: AppState = {
 export interface ProbeInfo {
   lon: number; lat: number; x: number; y: number; heightMeters: number; basinId: number | null; basinName: string | null;
 }
-export interface Place { name: string; lon: number; lat: number; u: number; v: number; rank: number; cls: string; capital: number }
+export interface Place { name: string; lon: number; lat: number; u: number; v: number; rank: number; cls: string; capital: number; population?: number }
 export interface Peak { name: string; ele: number; lon: number; lat: number; u: number; v: number; rank: number; cls: string }
 export interface RoadName { name: string; lon: number; lat: number; u?: number; v?: number; cls: string }
 export interface LineRange {
