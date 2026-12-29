@@ -277,7 +277,7 @@ Un champ **« Rechercher une adresse, un lieu… »** est placé en haut de la b
 
 Les libellés ne se limitent plus aux 900 lieux / 600 sommets des packs vectoriels : `scripts/fetch-toponyms.mjs`
 interroge l’API Overpass d’OpenStreetMap (réponses brutes mises en cache dans `data/cache/toponyms/`) et produit
-`data/labels/toponyms.json` (10,3 Mo) :
+`data/labels/toponyms.json` (~11 Mo) :
 
 | Catégorie | Contenu | Traitement |
 |---|---|---|
@@ -304,7 +304,7 @@ HyperMap est conçue pour un **usage local autonome**. Deux dossiers sont ignor�
 
 | Dossier | Contenu | Rôle |
 |---|---|---|
-| **`data/`** | MNT, 6 mosaïques d’imagerie, vecteurs z6–z11, masque d’eau, bassins, noms de rues, toponymie (10,3 Mo), manifeste | **Données de base entièrement locales** : la carte, le relief, les frontières, les villes/villages, les montagnes/collines, les lacs/rivières et les noms de rues fonctionnent **sans Internet** |
+| **`data/`** | MNT, 6 mosaïques d’imagerie, vecteurs z6–z11, masque d’eau, bassins, noms de rues, toponymie (~11 Mo), manifeste | **Données de base entièrement locales** : la carte, le relief, les frontières, les villes/villages, les montagnes/collines, les lacs/rivières et les noms de rues fonctionnent **sans Internet** |
 | **`cache/`** | `hd-tiles/` (Google/Esri/Sentinel-2), `overlays/` (Cadastre, GRHQ, LiDAR), `detail/` (tuiles z12–z14), `lots/` (fiches de lots), `search/` (adresses Nominatim), `gev/`, `realty/` | **Cache local à la demande** : tout ce qui est consulté une fois est conservé sur disque et re-servi sans Internet ; dossier surchargeable par `HYPERMAP_CACHE_DIR` |
 
 Le dossier `cache/` est créé automatiquement par le serveur (proxy d’overlays, tuiles HD, détail, fiches de lots,
@@ -480,7 +480,7 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Orthomosaïque fine depuis cache | tuiles HD en cache (`cache/hd-tiles/<source>/<z>/<x>_<y>.jpg`) | `scripts/data/fuse_imagery.py ortho` | `data/ortho/<nom>.jpg` + `.jgw` + `.json` ; tuiles publiées `cache/hd-tiles/fusion/<z>/` (source HD `fusion`) |
 | Vecteurs | OpenFreeMap / OpenMapTiles / OpenStreetMap, z6 à z11 | Découpage MVT, simplification Douglas-Peucker (0,1 km à z11 pour l'eau), filtrage des petits plans d'eau, rubans, lieux, sommets, noms de routes (z10/z11) | `data/vectors/z6..z11.hmpk` (2,9 Mo à 190 Mo) |
 | Noms de rues | OpenFreeMap / OpenStreetMap, tuiles z12 des zones habitées | 15 860 tuiles z12 (parents z11 avec localité), extraction des classes carrossables hors jonctions/tunnels, dédoublonnage | `data/labels/streets.json` (23 367 libellés, 1,6 Mo) |
-| Toponymie complète | OpenStreetMap via Overpass API (villes/villages, montagnes/collines, lacs, rivières) | Requêtes Overpass en cache `data/cache/toponyms/`, dédoublonnage, tri de priorité, altitude MNT complémentaire | `data/labels/toponyms.json` (10,3 Mo : 13 457 lieux, 8 797 montagnes/collines, 71 242 libellés d’eau) |
+| Toponymie complète | OpenStreetMap via Overpass API (villes/villages, montagnes/collines, lacs, rivières) | Requêtes Overpass en cache `data/cache/toponyms/`, dédoublonnage, tri de priorité, altitude MNT complémentaire | `data/labels/toponyms.json` (~11 Mo : 13 457 lieux, 8 797 montagnes/collines, 71 242 libellés d’eau) |
 | Eau | Polygones `water` OpenMapTiles z11 | Rasterisation 8192×4096, trous (îles) préservés | `data/raster/water-mask.png` |
 | Bassins versants | HydroBASINS v1c niveau 6 (WWF / HydroSHEDS), 160 bassins dans l'emprise | Découpage, noms, palette, texture de couleurs 4096×2048, contours densifiés | `data/basins/basin-colors.png`, `basins.hmpk`, `basins.json` |
 | Manifeste | Orchestrateur | Tailles, zooms, préréglages, sources d’imagerie, attributions | `data/manifest.json` |
@@ -549,11 +549,11 @@ reproductible.
 npm test             # 44 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 57 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 58 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 52 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 53 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
 5 sources d’imagerie (+ Google opt-in si construit), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
 lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
 ⚖ de licences/fonctionnalités, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,

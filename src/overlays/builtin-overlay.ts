@@ -32,6 +32,7 @@ export class BuiltinOverlay {
   peakLabelsPlaced = 0;
   private waterSplitCache: { src: WaterLabel[]; lakes: WaterLabel[]; rivers: WaterLabel[] } | null = null;
   waterLabelsPlaced = 0;
+  waterAltitudesPlaced = 0;
   roadLabelsPlaced = 0;
   roadLabelsSample: string[] = [];
   probe: ProbeInfo | null = null;
@@ -49,9 +50,9 @@ export class BuiltinOverlay {
       if (state.minimap !== false) placed.push({ x0: w - 272, y0: h - 282, x1: w, y1: h - 52 }); // mini-carte
     }
     placed.push({ x0: 0, y0: h - 52, x1: w, y1: h }); // HUD inférieur
-    const reserve = (x: number, y: number, textWidth: number, size: number, align: 'left' | 'center' | 'right'): boolean => {
+    const reserve = (x: number, y: number, textWidth: number, size: number, align: 'left' | 'center' | 'right', extraBottom = 0): boolean => {
       const x0 = align === 'left' ? x - 2 : align === 'center' ? x - textWidth / 2 - 2 : x - textWidth - 2;
-      const r: Rect = { x0, y0: y - size, x1: x0 + textWidth + 4, y1: y + size * 0.45 };
+      const r: Rect = { x0, y0: y - size, x1: x0 + textWidth + 4, y1: y + size * 0.45 + extraBottom };
       for (const p of placed) if (!(r.x1 < p.x0 || r.x0 > p.x1 || r.y1 < p.y0 || r.y0 > p.y1)) return false;
       if (r.x0 < -20 || r.x1 > w + 20 || r.y1 < 0 || r.y0 > h) return false;
       placed.push(r);
@@ -169,6 +170,7 @@ export class BuiltinOverlay {
 
     // --- Noms de lacs, réservoirs, rivières et ruisseaux (toponymie complète, priorité aux grandes étendues).
     this.waterLabelsPlaced = 0;
+    this.waterAltitudesPlaced = 0;
     if (state.waterNames) {
       const water = this.getWaterLabels() ?? [];
       if (!this.waterSplitCache || this.waterSplitCache.src !== water) {
@@ -188,7 +190,7 @@ export class BuiltinOverlay {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
-      const tryWater = (name: string, lon: number, lat: number, kind: string, cls: string, score: number): number => {
+      const tryWater = (name: string, lon: number, lat: number, kind: string, cls: string, score: number, altM?: number): number => {
         if (placedWater >= maxPlaced) return 0;
         if (cls === 'pond' && dist > 45) return 0;
         if (kind === 'stream' && dist > 35) return 0;
@@ -198,15 +200,32 @@ export class BuiltinOverlay {
         if (!pr.visible || pr.x < 36 || pr.x > w - 96 || pr.y < 80 || pr.y > h - 60) return 1;
         const big = score >= 55;
         const size = kind === 'stream' || cls === 'pond' ? 9.3 : big ? 11 : 10;
-        ctx.font = `italic ${big ? 650 : 600} ${size}px ${FONT_STACK}`;
+        // Option « Altitudes des lacs » : altitude estimée sous le nom (lacs, réservoirs, étangs ; pas les rivières).
+        const showAlt = Boolean(state.lakeAltitudes && kind !== 'river' && kind !== 'stream' && Number.isFinite(altM));
+        const altText = showAlt ? `≈ ${Math.round(Number(altM))} m` : '';
+        const nameFont = `italic ${big ? 650 : 600} ${size}px ${FONT_STACK}`;
+        ctx.font = nameFont;
         const tw = ctx.measureText(name).width;
-        if (tw > 200) return 1;
-        if (!reserve(pr.x, pr.y, tw + 4, size + 1, 'center')) return 1;
+        let twAlt = 0;
+        if (showAlt) { ctx.font = `600 8.5px ${FONT_STACK}`; twAlt = ctx.measureText(altText).width; }
+        if (Math.max(tw, twAlt) > 200) return 1;
+        if (!reserve(pr.x, pr.y, Math.max(tw, twAlt) + 4, size + 1, 'center', showAlt ? 13 : 0)) return 1;
         ctx.lineWidth = 3;
         ctx.strokeStyle = 'rgba(8, 14, 20, 0.78)';
+        ctx.font = nameFont;
         ctx.strokeText(name, pr.x - tw / 2, pr.y);
         ctx.fillStyle = kind === 'stream' ? '#c2e6fb' : '#cbeeff';
         ctx.fillText(name, pr.x - tw / 2, pr.y);
+        if (showAlt) {
+          const altY = pr.y + 11.6;
+          ctx.font = `600 8.5px ${FONT_STACK}`;
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = 'rgba(8, 14, 20, 0.72)';
+          ctx.strokeText(altText, pr.x - twAlt / 2, altY);
+          ctx.fillStyle = '#a7d8ef';
+          ctx.fillText(altText, pr.x - twAlt / 2, altY);
+          this.waterAltitudesPlaced++;
+        }
         nameCount.set(name, 1);
         placedWater++;
         this.waterLabelsPlaced = placedWater;
@@ -223,7 +242,7 @@ export class BuiltinOverlay {
         for (const wl of pass.list) {
           if (placedWater >= maxPlaced || attempts >= pass.maxAttempts) break;
           if (pass.scoreGated && wl.score < minWaterScore) break; // listes triées par score décroissant
-          attempts += tryWater(wl.name, wl.lon, wl.lat, wl.kind, wl.cls, wl.score);
+          attempts += tryWater(wl.name, wl.lon, wl.lat, wl.kind, wl.cls, wl.score, wl.altM);
         }
       }
       let streamAttempts = 0;

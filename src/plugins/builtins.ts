@@ -46,9 +46,10 @@ const hydro: HypermapPlugin = {
   activate(api) {
     api.controls.add({ id: 'water', label: 'Eau et rivières', type: 'toggle', order: 1, hint: 'Lacs, fleuve, rivières et ruisseaux', get: () => api.state.get('water'), set: (v) => api.state.set('water', v) });
     api.controls.add({ id: 'waterNames', label: 'Noms de lacs et rivières', type: 'toggle', order: 2, hint: 'Tous les noms de lacs, réservoirs, rivières et ruisseaux (OpenStreetMap)', get: () => api.state.get('waterNames'), set: (v) => api.state.set('waterNames', v) });
-    api.controls.add({ id: 'basins', label: 'Bassins versants', type: 'toggle', order: 3, hint: '160 bassins HydroBASINS niveau 6, colorés et contourés', get: () => api.state.get('basins'), set: (v) => api.state.set('basins', v) });
-    api.controls.add({ id: 'basinOpacity', label: 'Opacité des bassins', type: 'slider', order: 4, min: 0.06, max: 0.7, step: 0.02, format: (v) => `${Math.round(v * 100)} %`, get: () => api.state.get('basinOpacity'), set: (v) => api.state.set('basinOpacity', v) });
-    api.controls.add({ id: 'basinLabels', label: 'Libellés des bassins', type: 'toggle', order: 5, hint: 'Noms des principaux bassins (Saint-Laurent, Outaouais, Saguenay…)', get: () => api.state.get('basinLabels'), set: (v) => api.state.set('basinLabels', v) });
+    api.controls.add({ id: 'lakeAltitudes', label: 'Altitudes des lacs', type: 'toggle', order: 3, hint: 'Affiche l’altitude de la surface des lacs sous leur nom (OSM ele ou MNT, ≈ ±10–30 m)', get: () => api.state.get('lakeAltitudes'), set: (v) => api.state.set('lakeAltitudes', v) });
+    api.controls.add({ id: 'basins', label: 'Bassins versants', type: 'toggle', order: 4, hint: '160 bassins HydroBASINS niveau 6, colorés et contourés', get: () => api.state.get('basins'), set: (v) => api.state.set('basins', v) });
+    api.controls.add({ id: 'basinOpacity', label: 'Opacité des bassins', type: 'slider', order: 5, min: 0.06, max: 0.7, step: 0.02, format: (v) => `${Math.round(v * 100)} %`, get: () => api.state.get('basinOpacity'), set: (v) => api.state.set('basinOpacity', v) });
+    api.controls.add({ id: 'basinLabels', label: 'Libellés des bassins', type: 'toggle', order: 6, hint: 'Noms des principaux bassins (Saint-Laurent, Outaouais, Saguenay…)', get: () => api.state.get('basinLabels'), set: (v) => api.state.set('basinLabels', v) });
   },
 };
 

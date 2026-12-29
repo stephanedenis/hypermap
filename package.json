@@ -31,7 +31,8 @@
     "typecheck": "tsc --noEmit",
     "imagery:fuse": "node scripts/py.mjs scripts/data/fuse_imagery.py",
     "imagery:fuse:base": "node scripts/py.mjs scripts/data/fuse_imagery.py base",
-    "imagery:fuse:selftest": "node scripts/py.mjs scripts/data/fuse_imagery.py --selftest"
+    "imagery:fuse:selftest": "node scripts/py.mjs scripts/data/fuse_imagery.py --selftest",
+    "data:lake-altitudes": "node scripts/lib/lake-altitudes.mjs"
   },
   "devDependencies": {
     "@mapbox/vector-tile": "^3.0.0",

@@ -42,7 +42,7 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 57 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 58 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
@@ -231,7 +231,7 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   voirie statique z11 n'est masquée que si le détail couvre toute la vue (`detailCoversView`). Les noms de rues et d'eau
   du détail sont fournis à `BuiltinOverlay`, **après** le placement des villes/villages (priorité absolue des villes).
 - **Toponymie complète** : `scripts/fetch-toponyms.mjs` (Overpass, cache brut `data/cache/toponyms/`) écrit
-  `data/labels/toponyms.json` (listes `places`, `peaks`, `water` déjà triées par priorité ; 10,3 Mo). Le renderer le
+  `data/labels/toponyms.json` (listes `places`, `peaks`, `water` déjà triées par priorité ; ~11 Mo, `altM` sur les lacs). Le renderer le
   charge via `manifest.toponyms` et expose `getToponymPlaces/getToponymPeaks/getWaterLabels` à `BuiltinOverlay`.
   Ordre de priorité de placement : villes/villages → montagnes/collines → lacs/rivières → bassins → rues. Affichage
   progressif : villes (city/town tous zooms, village z≥9, hamlet z≥10, locality/isolated z≥11), montagnes (seuils
@@ -240,7 +240,13 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   dans `buildOverlayFrame`) et des plafonds/tentatives (220 villes, 140 montagnes, 180 eaux) ; ne pas retirer ces
   garde-fous sans mesurer les FPS. Les noms d’eau du détail z12–z14 ne sont ajoutés qu’en dernier (ruisseaux locaux).
   Contrôles : `places/places`, `places/peaks` (« Montagnes et collines »), `hydrography/waterNames` (« Noms de lacs et
-  rivières »). La toponymie OSM est complète pour ce qui est nommé dans OSM, pas la toponymie officielle du Québec.
+  rivières »), `hydrography/lakeAltitudes` (« Altitudes des lacs », défaut `false`). **Altitudes des lacs** :
+  `scripts/lib/lake-altitudes.mjs` (importé par `fetch-toponyms.mjs`, CLI `npm run data:lake-altitudes`) ajoute
+  `altM` (entier mètres) aux lacs/réservoirs/étangs (`kind !== 'river'`) : priorité au tag OSM `ele` du cache Overpass
+  (`data/cache/toponyms/lakes.json`), sinon échantillonnage 5×5 du MNT local au 25e percentile (précision indicative
+  ±10–30 m). `BuiltinOverlay` affiche `≈ N m` en petits caractères sous le nom quand l’option est active, réserve la
+  boîte correspondante et incrémente `waterAltitudesPlaced` ; les rivières/ruisseaux n’affichent pas d’altitude. Le
+  permalien encode `lakeAltitudes` comme booléen générique. Ne pas rendre cette option active par défaut. La toponymie OSM est complète pour ce qui est nommé dans OSM, pas la toponymie officielle du Québec.
 - **Recherche intelligente** : `server/search-proxy.mjs` construit un index mémoire (toponymie complète + rues
   regroupées par nom) : normalisation accents/apostrophes/tirets, abréviations (`st`→saint, `boul`→boulevard, `mt`→mont),
   préfixes de mots, petite faute de frappe, classement pertinence/population/proximité. `/api/search?q=&lat=&lon=&online=0|1`
@@ -323,6 +329,7 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 | Orthomosaïque fine locale | tuiles HD en cache | `fuse_imagery.py ortho [--publish]` | `data/ortho/*` + `cache/hd-tiles/fusion/<z>/` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
 | Noms de rues z12 | OpenFreeMap / OSM (tuiles z12 des localités) | `scripts/fetch-streets.mjs` | `data/labels/streets.json` (≈ 23 000 libellés) |
+| Altitudes des lacs | OSM `ele` (cache Overpass) ou MNT local | `scripts/lib/lake-altitudes.mjs` (via `fetch-toponyms.mjs` / `data:lake-altitudes`) | `altM` dans `data/labels/toponyms.json` |
 | Recherche d’adresses | Nominatim / OpenStreetMap (ODbL, politique d’usage) | `server/search-proxy.mjs` (`/api/search`) | cache `cache/search/` (permanent) + index local hors-ligne |
 | Toponymie complète | OpenStreetMap via Overpass API (lieux, montagnes/collines, lacs, rivières) | `scripts/fetch-toponyms.mjs` (cache `data/cache/toponyms/`) | `data/labels/toponyms.json` (10,3 Mo, listes pré-triées) |
 | Masque d'eau 8192×4096 | polygones eau OpenMapTiles z11 | `scripts/data/build-watermask.py` | `data/raster/water-mask.png` |
@@ -349,8 +356,8 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
   score ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 57 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 52 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée et noms d’eau désactivables, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 58 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

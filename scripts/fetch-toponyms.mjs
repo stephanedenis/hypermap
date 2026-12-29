@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { enrichWaterAltitudes } from './lib/lake-altitudes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const region = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/region.json'), 'utf8'));
@@ -245,6 +246,8 @@ async function main() {
     .map((w) => ({ name: w.name, lon: w.lon, lat: w.lat, kind: w.kind, cls: w.cls, score: w.score, size: w.size ?? 0, span: w.span ?? 0 }));
 
   fs.mkdirSync(OUT_DIR, { recursive: true });
+  const altStats = enrichWaterAltitudes({ water: waterList }, region);
+  console.log(`  altitudes des lacs : ${altStats.enriched}/${altStats.totalLakes} (OSM ele ${altStats.fromOsm}, MNT ${altStats.fromDem})`);
   const payload = {
     source: '© OpenStreetMap contributors (Overpass API, ODbL) — noms des lieux, montagnes/collines, lacs et rivières',
     generatedAt: new Date().toISOString(),

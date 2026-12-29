@@ -30,7 +30,7 @@ export interface Manifest {
 }
 
 export interface ToponymCounts { places: number; peaks: number; peakSummits?: number; hills: number; lakes: number; rivers: number; riverAnchors?: number; water: number; placeClasses?: Record<string, number> }
-export interface WaterLabel { name: string; lon: number; lat: number; kind: 'lake' | 'river' | 'stream'; cls: string; score: number; size?: number; span?: number }
+export interface WaterLabel { name: string; lon: number; lat: number; kind: 'lake' | 'river' | 'stream'; cls: string; score: number; size?: number; span?: number; altM?: number }
 export interface ToponymsData { source?: string; generatedAt?: string; counts?: ToponymCounts; places: Place[]; peaks: Peak[]; water: WaterLabel[] }
 
 export interface AppState {
@@ -51,6 +51,7 @@ export interface AppState {
   peaks: boolean;
   roadNames: boolean;
   waterNames: boolean;
+  lakeAltitudes: boolean;
   railways: boolean;
   powerLines: boolean;
   paths: boolean;
@@ -86,6 +87,7 @@ export const DEFAULT_STATE: AppState = {
   peaks: true,
   roadNames: true,
   waterNames: true,
+  lakeAltitudes: false,
   railways: true,
   powerLines: true,
   paths: true,
