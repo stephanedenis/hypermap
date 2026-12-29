@@ -38,6 +38,7 @@ export interface AppState {
   hypsometric: boolean;
   imagery: boolean;
   imagerySource: string;
+  season: string;
   hdImagery: boolean;
   contours: boolean;
   water: boolean;
@@ -74,6 +75,7 @@ export const DEFAULT_STATE: AppState = {
   hypsometric: true,
   imagery: true,
   imagerySource: 'esri',
+  season: 'real',
   hdImagery: true,
   contours: true,
   water: true,

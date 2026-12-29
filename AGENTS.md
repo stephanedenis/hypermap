@@ -42,12 +42,13 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 58 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 59 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
 | `npm run imagery:fuse -- ortho --bbox O,S,E,N [--sources google,esri] [--name nom] [--publish]` | Assemble une orthomosaïque fine depuis les tuiles HD en cache (vignettage radial par tuile, recalage corrélation de phase, harmonisation couleur, nuages/raccords fondus) ; `--publish` alimente `cache/hd-tiles/fusion/` (source HD `fusion`) |
 | `npm run imagery:fuse:selftest` | Autotest Python : vignettage synthétique, recalage sous-pixel, harmonisation couleur |
+| `npm run data:lake-altitudes` | Enrichit `data/labels/toponyms.json` avec l’altitude `altM` des lacs (OSM `ele` ou MNT local) |
 | `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut rues z12, toponymie, rails, lignes électriques) |
 | `npm run data:build -- railways bridges power` | Reconstruit les packs rails (`railways.json`), l’inventaire des ponts (`bridges.json`) et les lignes électriques (`power-lines.json`, Overpass) |
 | `npm run data:build -- manifest verify` | Réécrit seulement le manifeste puis vérifie les données |
@@ -247,6 +248,18 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   ±10–30 m). `BuiltinOverlay` affiche `≈ N m` en petits caractères sous le nom quand l’option est active, réserve la
   boîte correspondante et incrémente `waterAltitudesPlaced` ; les rivières/ruisseaux n’affichent pas d’altitude. Le
   permalien encode `lakeAltitudes` comme booléen générique. Ne pas rendre cette option active par défaut. La toponymie OSM est complète pour ce qui est nommé dans OSM, pas la toponymie officielle du Québec.
+- **Apparence saisonnière (déterministe) et IA locale** : état `season` (`real|summer|autumn|winter|spring`,
+  défaut `real`), contrôle `altimetry/season` (Altimétrie), permalien string validé dans `parseStateParams`. Le shader
+  du terrain (`uSeason`, code 0–4, exposé via `TerrainLayer.seasonUniform` pour l’e2e) récupère l’imagerie de base/HD
+  et `waterMix` (déjà en scope) puis recolore la végétation détectée par excès de vert (`g - max(r,b)` et luminance) :
+  été vert dense, automne roux/doré/ochre, hiver neige au sol + conifères sombres + lacs/fleuve gelés, printemps vert
+  tendre + plaques de neige en altitude ; l’effet est appliqué avant les overlays Données Québec pour ne pas teinter
+  cadastre/GRHQ/LiDAR. Fonctionne hors-ligne à 60 FPS, sans IA. Ne pas prétendre que les tuiles Google/Esri portent une
+  date/heure de prise de vue : les dates réelles nécessitent STAC/API ou scènes utilisateur ; l’architecture IA locale
+  (2 × RTX 5000 16 Go, 2 × Xeon 40 threads, 125 Go de RAM ; PyTorch CUDA présent, mais diffusers/transformers/onnx et
+  modèles vision non installés ; ne rien télécharger sans accord) est documentée dans `docs/SEASONAL_AI.md`. Captures
+  de documentation : `scripts/make-screenshots.mjs` utilise la source `fusion` (dont `fusion-ortho.jpg` sur les tuiles
+  HD fusionnées publiées) et les saisons (`automne-charlevoix.jpg`, `hiver-charlevoix.jpg`).
 - **Recherche intelligente** : `server/search-proxy.mjs` construit un index mémoire (toponymie complète + rues
   regroupées par nom) : normalisation accents/apostrophes/tirets, abréviations (`st`→saint, `boul`→boulevard, `mt`→mont),
   préfixes de mots, petite faute de frappe, classement pertinence/population/proximité. `/api/search?q=&lat=&lon=&online=0|1`
@@ -331,7 +344,7 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 | Noms de rues z12 | OpenFreeMap / OSM (tuiles z12 des localités) | `scripts/fetch-streets.mjs` | `data/labels/streets.json` (≈ 23 000 libellés) |
 | Altitudes des lacs | OSM `ele` (cache Overpass) ou MNT local | `scripts/lib/lake-altitudes.mjs` (via `fetch-toponyms.mjs` / `data:lake-altitudes`) | `altM` dans `data/labels/toponyms.json` |
 | Recherche d’adresses | Nominatim / OpenStreetMap (ODbL, politique d’usage) | `server/search-proxy.mjs` (`/api/search`) | cache `cache/search/` (permanent) + index local hors-ligne |
-| Toponymie complète | OpenStreetMap via Overpass API (lieux, montagnes/collines, lacs, rivières) | `scripts/fetch-toponyms.mjs` (cache `data/cache/toponyms/`) | `data/labels/toponyms.json` (10,3 Mo, listes pré-triées) |
+| Toponymie complète | OpenStreetMap via Overpass API (lieux, montagnes/collines, lacs, rivières) | `scripts/fetch-toponyms.mjs` (cache `data/cache/toponyms/`) | `data/labels/toponyms.json` (~11 Mo, listes pré-triées, `altM` sur les lacs) |
 | Masque d'eau 8192×4096 | polygones eau OpenMapTiles z11 | `scripts/data/build-watermask.py` | `data/raster/water-mask.png` |
 | Bassins niveau 6 | HydroBASINS v1c (WWF/HydroSHEDS) | `scripts/data/build-basins.py`, `scripts/pack-basins.mjs` | `data/basins/*` |
 | Manifeste | orchestrateur | `scripts/build-data.mjs` | `data/manifest.json` |
@@ -356,8 +369,8 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
   score ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 58 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 59 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 54 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, apparence saisonnière déterministe, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

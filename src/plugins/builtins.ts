@@ -20,7 +20,21 @@ function altimetryPlugin(manifest?: Manifest): HypermapPlugin {
         get: () => String(api.state.get('imagerySource') ?? 'esri'),
         set: (v) => { api.state.set('imagerySource', String(v)); if (!api.state.get('imagery')) api.state.set('imagery', true); },
       });
-      api.controls.add({ id: 'contours', label: 'Courbes de niveau', type: 'toggle', order: 5, hint: 'Équidistance 100 m, courbes maîtresses tous les 500 m', get: () => api.state.get('contours'), set: (v) => api.state.set('contours', v) });
+      api.controls.add({
+        id: 'season', label: 'Apparence saisonnière', type: 'select', order: 5,
+        hint: 'Resimulation déterministe locale (végétation, sol, neige/glace) à partir de l’imagerie, hors-ligne et 60 FPS — sans IA ; base de la future chaîne IA saisonnière (dates/heures réelles : voir docs/SEASONAL_AI.md).',
+        options: [
+          { value: 'real', label: 'Réelle (imagerie brute)' },
+          { value: 'summer', label: 'Été — vert dense' },
+          { value: 'autumn', label: 'Automne — feuillus roux/dorés' },
+          { value: 'winter', label: 'Hiver — neige, conifères, lacs gelés' },
+          { value: 'spring', label: 'Printemps — vert tendre' },
+        ],
+        get: () => String(api.state.get('season') ?? 'real'),
+        set: (v) => api.state.set('season', String(v)),
+      });
+
+      api.controls.add({ id: 'contours', label: 'Courbes de niveau', type: 'toggle', order: 6, hint: 'Équidistance 100 m, courbes maîtresses tous les 500 m', get: () => api.state.get('contours'), set: (v) => api.state.set('contours', v) });
     },
   };
 }

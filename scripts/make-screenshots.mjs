@@ -12,16 +12,19 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = path.join(ROOT, 'docs/screenshots');
 const CHROME = process.env.CHROME_PATH || ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find((p) => fs.existsSync(p));
 const shots = [
-  { file: 'sud-quebec.jpg', view: 'sud-quebec', exag: 6, state: {} },
-  { file: 'quebec-charlevoix-30x.jpg', view: 'quebec-charlevoix', exag: 30, state: {} },
-  { file: 'gaspesie-28x.jpg', view: 'gaspesie', exag: 28, state: {} },
-  { file: 'montreal.jpg', view: 'montreal', exag: 10, state: {} },
-  { file: 'montreal-rues.jpg', query: 'lon=-73.62&lat=45.51&dist=52&yaw=8&pitch=42&exag=3&immediate=1', state: {} },
-  { file: 'sud-quebec-45x.jpg', view: 'sud-quebec', exag: 45, state: { basins: false, contours: true } },
+  { file: 'sud-quebec.jpg', view: 'sud-quebec', exag: 6, state: { imagerySource: 'fusion' } },
+  { file: 'quebec-charlevoix-30x.jpg', view: 'quebec-charlevoix', exag: 30, state: { imagerySource: 'fusion' } },
+  { file: 'gaspesie-28x.jpg', view: 'gaspesie', exag: 28, state: { imagerySource: 'fusion' } },
+  { file: 'montreal.jpg', view: 'montreal', exag: 10, state: { imagerySource: 'fusion' } },
+  { file: 'montreal-rues.jpg', query: 'lon=-73.568&lat=45.493&dist=1.6&yaw=5&pitch=52&exag=1.5&immediate=1', state: { imagerySource: 'fusion', basins: false } },
+  { file: 'fusion-ortho.jpg', query: 'lon=-73.568&lat=45.493&dist=0.8&yaw=0&pitch=66&exag=1&immediate=1', state: { imagerySource: 'fusion', basins: false, contours: false, water: false } },
+  { file: 'sud-quebec-45x.jpg', view: 'sud-quebec', exag: 45, state: { imagerySource: 'fusion', basins: false, contours: true } },
   { file: 'imagerie-sentinel2.jpg', query: 'view=quebec-charlevoix&exag=12', state: { imagerySource: 's2cloudless-2025', hypsometric: false, basins: false } },
-  { file: 'cadastre.jpg', query: 'lon=-73.575&lat=45.507&dist=3.2&yaw=0&pitch=62&exag=3&immediate=1', state: { cadastre: true, basins: false, roads: false, contours: false } },
-  { file: 'lidar.jpg', query: 'lon=-71.65&lat=48.42&dist=20&yaw=15&pitch=48&exag=8&immediate=1', state: { lidar: true } },
-  { file: 'grhq.jpg', query: 'view=gaspesie&exag=20', state: { grhq: true, grhqOpacity: 0.62 } },
+  { file: 'cadastre.jpg', query: 'lon=-73.575&lat=45.507&dist=3.2&yaw=0&pitch=62&exag=3&immediate=1', state: { imagerySource: 'fusion', cadastre: true, basins: false, roads: false, contours: false } },
+  { file: 'lidar.jpg', query: 'lon=-71.65&lat=48.42&dist=20&yaw=15&pitch=48&exag=8&immediate=1', state: { imagerySource: 'fusion', lidar: true } },
+  { file: 'grhq.jpg', query: 'view=gaspesie&exag=20', state: { imagerySource: 'fusion', grhq: true, grhqOpacity: 0.62 } },
+  { file: 'automne-charlevoix.jpg', query: 'view=quebec-charlevoix&exag=30', state: { imagerySource: 'fusion', season: 'autumn' } },
+  { file: 'hiver-charlevoix.jpg', query: 'view=quebec-charlevoix&exag=30', state: { imagerySource: 'fusion', season: 'winter', sunElevation: 22, sunAzimuth: 230 } },
 ];
 fs.mkdirSync(OUT, { recursive: true });
 const server = spawn(process.execPath, ['server/index.mjs', '--port', String(PORT)], { cwd: ROOT, stdio: 'ignore' });

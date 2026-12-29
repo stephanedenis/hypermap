@@ -73,7 +73,12 @@ uniform float uUseImagery;
 uniform float uUseHypso;
 uniform float uContours;
 uniform float uContourStrength;
+uniform float uSeason;
 out vec4 outColor;
+
+float seasonNoise(vec2 p) {
+  return 0.5 + 0.5 * sin(p.x * 0.071 + sin(p.y * 0.113) * 2.1) * cos(p.y * 0.093 + sin(p.x * 0.057) * 1.7);
+}
 
 vec3 hypo(float h) {
   vec3 c = mix(vec3(0.10, 0.26, 0.31), vec3(0.22, 0.41, 0.29), smoothstep(-60.0, 10.0, h));
@@ -201,6 +206,47 @@ void main() {
       col = mix(col, hc.rgb, clamp(hc.a * uHdAlpha, 0.0, 1.0));
     }
   }
+  // Apparence saisonnière déterministe (été/automne/hiver/printemps) : les feuillus et la végétation
+  // détectés par excès de vert dans l'imagerie sont recolorés (roux/dorés, vert tendre), le sol et les
+  // lacs sont enneigés/gelés en hiver. Aucune IA, aucun appel réseau : bascule instantanée à 60 FPS.
+  if (uSeason > 0.5 && (uUseImagery > 0.5 || uUseHypso > 0.5)) {
+    float vegBase = img.g - max(img.r, img.b);
+    float vegCol = col.g - max(col.r, col.b);
+    float vegSig = (uUseImagery > 0.5) ? mix(vegBase, vegCol, clamp(uHdAlpha, 0.0, 1.0)) : vegCol;
+    float luma0 = dot(col, vec3(0.299, 0.587, 0.114));
+    float veg = clamp(smoothstep(0.012, 0.085, vegSig) * smoothstep(0.03, 0.28, 1.0 - luma0), 0.0, 1.0);
+    float snowN = seasonNoise(vWorld.xy);
+    float reliefN = seasonNoise(vWorld.xy * 2.3 + 17.0);
+    float wMask = clamp(waterMix, 0.0, 1.0);
+    float landMask = 1.0 - wMask;
+    vec3 land = col;
+    vec3 frozen = vec3(0.80, 0.88, 0.94) * (0.9 + 0.1 * snowN);
+    if (uSeason < 1.5) {
+      land = mix(col, col * vec3(0.93, 1.07, 0.88), veg * 0.55);
+      land *= 1.04;
+    } else if (uSeason < 2.5) {
+      vec3 gold = mix(vec3(0.68, 0.27, 0.06), vec3(0.83, 0.59, 0.14), reliefN);
+      vec3 rust = mix(vec3(0.55, 0.20, 0.07), vec3(0.76, 0.40, 0.11), snowN);
+      vec3 foliage = mix(rust, gold, smoothstep(0.25, 0.8, reliefN + 0.15 * snowN));
+      foliage *= (0.72 + 0.45 * luma0);
+      vec3 grass = mix(col, col * vec3(1.12, 0.96, 0.68), 0.6);
+      land = mix(grass, foliage, veg * 0.9);
+      land = mix(land, col * vec3(1.05, 0.85, 0.65), veg * 0.12);
+    } else if (uSeason < 3.5) {
+      vec3 snowCol = vec3(0.87, 0.91, 0.96) * (0.86 + 0.14 * luma0) * (0.93 + 0.07 * snowN);
+      vec3 conifer = mix(vec3(0.16, 0.23, 0.20), snowCol, 0.25 + 0.30 * reliefN);
+      land = mix(mix(col * vec3(0.82, 0.88, 0.96), snowCol, 0.72 + 0.15 * snowN), conifer, veg * 0.72);
+      col = mix(col, land, landMask);
+      col = mix(col, frozen, wMask * 0.78);
+      land = col;
+      wMask = 0.0;
+    } else {
+      land = mix(col, col * vec3(0.94, 1.13, 0.82) + vec3(0.015, 0.025, 0.0), veg * 0.62 + 0.08);
+      float remnant = smoothstep(0.72, 0.95, snowN) * smoothstep(350.0, 900.0, vHeightM);
+      land = mix(land, vec3(0.88, 0.92, 0.96), remnant * 0.55);
+    }
+    if (uSeason < 2.5 || uSeason >= 3.5) col = mix(col, land, landMask);
+  }
   if (uOverlayAlpha0 > 0.001) {
     vec2 t0 = (vUv - uOverlayRect0.xy) / uOverlayRect0.zw;
     if (t0.x >= 0.0 && t0.x <= 1.0 && t0.y >= 0.0 && t0.y <= 1.0) {
@@ -236,6 +282,8 @@ export class TerrainLayer {
   private manifest!: Manifest;
   private program!: WebGLProgram;
   private uniforms!: UniformMap;
+  /** Code saison actif (0 réel, 1 été, 2 automne, 3 hiver, 4 printemps) pour les tests/diagnostic. */
+  seasonUniform = 0;
   private vao!: WebGLVertexArrayObject;
   private indexCount = 0;
   private instanceBuffer!: WebGLBuffer;
@@ -274,7 +322,7 @@ export class TerrainLayer {
     this.program = createProgram(gl, VERTEX, FRAGMENT, 'terrain');
     this.uniforms = getUniforms(gl, this.program, [
       'uHeight', 'uNormal', 'uImagery', 'uViewProj', 'uDomainKm', 'uExag', 'uCameraPos', 'uSunDir',
-      'uFogColor', 'uFogDensity', 'uUseImagery', 'uUseHypso', 'uContours', 'uContourStrength', 'uBasin', 'uBasinAlpha',
+      'uFogColor', 'uFogDensity', 'uUseImagery', 'uUseHypso', 'uContours', 'uContourStrength', 'uSeason', 'uBasin', 'uBasinAlpha',
       'uWaterMask', 'uWaterEnabled', 'uTime',
       'uOverlay0', 'uOverlay1', 'uOverlay2', 'uOverlayRect0', 'uOverlayRect1', 'uOverlayRect2', 'uOverlayAlpha0', 'uOverlayAlpha1', 'uOverlayAlpha2',
       'uHdImagery', 'uHdRect', 'uHdAlpha', 'uHdMerc', 'uLatRange',
@@ -479,6 +527,9 @@ export class TerrainLayer {
     gl.uniform1f(u.uUseHypso, state.hypsometric ? 1 : 0);
     gl.uniform1f(u.uContours, state.contours ? 1 : 0);
     gl.uniform1f(u.uContourStrength, 0.92);
+    const seasonCode = ({ summer: 1, autumn: 2, winter: 3, spring: 4 } as Record<string, number>)[String((state as { season?: string }).season ?? 'real')] ?? 0;
+    this.seasonUniform = seasonCode;
+    gl.uniform1f(u.uSeason, seasonCode);
     gl.drawElementsInstanced(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0, this.instanceCount);
     gl.bindVertexArray(null);
   }

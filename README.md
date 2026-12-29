@@ -19,6 +19,8 @@ nécessaire pour utiliser l'application.
 
 ![Vue d'ensemble du sud du Québec](docs/screenshots/sud-quebec.jpg)
 
+*Captures réalisées avec la source d’imagerie dérivée **HyperMap Fusion** (mosaïques Google/Esri/Sentinel-2/GIBS/USGS harmonisées et orthomosaïques fines issues du cache) — voir [docs/IMAGERY_FUSION.md](docs/IMAGERY_FUSION.md).*
+
 ## En bref
 
 - **Relief ajustable en direct** : curseur 1×–80×, **6× par défaut**, et raccourcis 1×, 3×, 6×, 12×, 25×, 45×. Le MNT
@@ -146,6 +148,20 @@ sous le curseur.
 ![Grand Montréal](docs/screenshots/montreal.jpg)
 
 ![Montréal rapproché : noms de villes et de rues](docs/screenshots/montreal-rues.jpg)
+
+![Orthomosaïque fusionnée ultra-précise de Montréal centre](docs/screenshots/fusion-ortho.jpg)
+
+*Orthomosaïque locale **ultra-précise** (Google z18 + Esri z16, recalage par corrélation de phase, correction du vignettage radial par tuile, harmonisation couleur, raccords fondus) publiée comme tuiles HD de la source `fusion` ; bâtiments 3D, rues et libellés restent superposés.*
+
+### Saisons : apparence paramétrable hors-ligne
+
+Le contrôle **Altimétrie → Apparence saisonnière** resimule en temps réel (shader terrain, 60 FPS, sans IA ni réseau) l’été, l’automne, l’hiver et le printemps à partir de l’imagerie et de la végétation détectée :
+
+| Automne (feuillus roux/dorés) | Hiver (neige, conifères, lacs gelés) |
+|---|---|
+| ![Automne en Charlevoix](docs/screenshots/automne-charlevoix.jpg) | ![Hiver en Charlevoix](docs/screenshots/hiver-charlevoix.jpg) |
+
+*Les prises de vue réelles (dates/heures, Soleil, phénologie) et la chaîne IA locale envisagée (2 × RTX 5000 16 Go, 2 × Xeon 40 threads, 125 Go de RAM, PyTorch CUDA) sont détaillées dans [docs/SEASONAL_AI.md](docs/SEASONAL_AI.md).*
 
 À mesure qu'on zoome, les libellés suivent une hiérarchie sans chevauchement : villes et villages d'abord, sommets et
 bassins ensuite, puis noms de routes. Les grands axes (z10/z11) apparaissent en premier ; en vue rapprochée (z11), les
@@ -549,12 +565,12 @@ reproductible.
 npm test             # 44 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 58 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 59 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 53 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
-5 sources d’imagerie (+ Google opt-in si construit), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 54 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
+5 sources d’imagerie (+ Google opt-in si construit + fusion locale), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
 lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
 ⚖ de licences/fonctionnalités, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
 clic droit = orbite, zoom vers le curseur, apparition sans chevauchement des noms de villes et de rues, **priorité des

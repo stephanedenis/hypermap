@@ -62,6 +62,7 @@ export function parseStateParams(params: URLSearchParams, defaults: Readonly<Rec
       if (Number.isFinite(n)) out[key] = n;
     } else if (typeof def === 'string') {
       if (key === 'imagerySource' && imagerySources && imagerySources.length && !imagerySources.includes(raw)) continue;
+      if (key === 'season' && !['real', 'summer', 'autumn', 'winter', 'spring'].includes(raw)) continue;
       if (raw !== '') out[key] = raw;
     }
   }
