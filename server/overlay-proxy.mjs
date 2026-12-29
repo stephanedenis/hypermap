@@ -59,6 +59,12 @@ export const HD_TILE_SOURCES = {
     maxZoom: 14, ext: 'jpg',
     url: (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/${z}/${y}/${x}.jpg`,
   },
+  // Source fusion : tuiles orthomosaïques publiées localement dans cache/hd-tiles/fusion/z…,
+  // avec repli sur Esri (cache/réseau) partout ailleurs. Aucun appel amont spécifique.
+  fusion: {
+    maxZoom: 19, ext: 'jpg', local: true,
+    url: () => null,
+  },
 };
 
 export function hdImageryPublic() {
@@ -81,6 +87,14 @@ export function buildHdTileUrl(sourceId, z, x, y) {
 async function getHdTile(root, sourceId, z, x, y) {
   const source = HD_TILE_SOURCES[sourceId];
   if (!source) return null;
+  if (source.local) {
+    // Tuile fusionnée locale si elle existe ; sinon repli Esri (source non opt-in).
+    const localFile = path.join(cacheDir(root, 'hd-tiles', sourceId, String(z)), `${x}_${y}.${source.ext}`);
+    if (fs.existsSync(localFile) && fs.statSync(localFile).size > 0) return { buffer: fs.readFileSync(localFile), mime: 'image/jpeg', cached: true, fused: true };
+    const n = 2 ** z;
+    if (x < 0 || y < 0 || x >= n || y >= n) return null;
+    return getHdTile(root, 'esri', z, x, y);
+  }
   const url = buildHdTileUrl(sourceId, z, x, y);
   if (!url) return null;
   const dir = cacheDir(root, 'hd-tiles', sourceId, String(z));
@@ -315,9 +329,12 @@ export async function handleOverlayApi(req, res, urlObj, root) {
     const parts = rest.split('/').map((v) => decodeURIComponent(v));
     if (parts.length !== 4) { json(400, { error: 'attendu : /api/imagery-tile/<source>/<z>/<x>/<y>' }); return true; }
     const [sourceId, zRaw, xRaw, yRaw] = parts;
-    if (!HD_TILE_SOURCES[sourceId]) { json(404, { error: `source de tuiles HD inconnue : ${sourceId}` }); return true; }
+    const source = HD_TILE_SOURCES[sourceId];
+    if (!source) { json(404, { error: `source de tuiles HD inconnue : ${sourceId}` }); return true; }
     const z = Number(zRaw), x = Number(xRaw), y = Number(yRaw);
-    if (!buildHdTileUrl(sourceId, z, x, y)) { json(400, { error: 'coordonnées de tuile invalides ou zoom hors limite' }); return true; }
+    const n = 2 ** z;
+    const inRange = Number.isInteger(z) && Number.isInteger(x) && Number.isInteger(y) && z >= 0 && z <= source.maxZoom && x >= 0 && y >= 0 && x < n && y < n;
+    if (!inRange || (!source.local && !buildHdTileUrl(sourceId, z, x, y))) { json(400, { error: 'coordonnées de tuile invalides ou zoom hors limite' }); return true; }
     try {
       const result = await getHdTile(root, sourceId, z, x, y);
       res.writeHead(200, {

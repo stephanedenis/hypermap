@@ -105,3 +105,8 @@ pour les scripts de données, Google Chrome (usage selon ses propres conditions)
 La licence MIT de ce dépôt couvre le code et la documentation rédigés par ses auteurs. Elle ne couvre **aucune** donnée
 tierce, tuile, image, base de données ou service, ni les marques citées. Les fichiers générés (`data/`, `cache/`,
 `dist/`) et les téléchargements effectués par l'utilisateur restent soumis aux conditions de leurs sources respectives.
+
+
+## Mosaïques dérivées locales (`fusion`, `data/ortho`, tuiles `fusion`)
+
+Les bitmaps produits localement par `scripts/data/fuse_imagery.py` (fusion des sources d’imagerie, orthomosaïques issues du cache) ne sont pas distribués dans ce dépôt (`data/` et `cache/` sont ignorés). Ils combinent des données dont les licences et attributions sont celles des sources utilisées (Esri World Imagery, Sentinel-2 cloudless 2025/2020 par EOX sous CC BY-NC-SA 4.0, NASA GIBS, USGS, Google Satellite en usage local strictement non redistribuable). Toute redistribution d’un bitmap dérivé doit respecter ces licences et conserver les attributions écrites dans les métadonnées `.json`.

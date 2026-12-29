@@ -83,6 +83,14 @@
         "fallback": "esri",
         "optIn": true,
         "license": "Conditions Google Maps — usage local uniquement, non redistribuable, aucun usage commercial/public"
+      },
+      {
+        "id": "fusion",
+        "name": "HyperMap Fusion (multi-sources, cache local)",
+        "zoom": 10,
+        "derived": true,
+        "attribution": "Mosaïque HyperMap — fusion locale des sources disponibles (Esri, Sentinel-2 cloudless/EOX, NASA GIBS, USGS, Google local éventuel)",
+        "note": "Bitmap original fusionné localement (harmonisation couleur, netteté/nuages, raccords fondus) à partir des mosaïques et du cache ; secteurs orthorectifiés fins publiés via imagery:fuse (voir data/raster/imagery-fusion.json)."
       }
     ]
   },

@@ -20,6 +20,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import CACHE, DATA, Progress, ensure_dir, load_region, mercator_pixel, tile_range
+from fuse_imagery import build_fusion_base
 
 UA = {"User-Agent": "hypermap-data-builder/0.1 (relief map)"}
 
@@ -135,15 +136,19 @@ def build_source(region: dict, src: dict, fallback_src: dict | None) -> dict:
 def main() -> None:
     region = load_region()
     cfg = region["imagery"]
-    sources = cfg.get("sources") or []
-    if not sources:
+    all_sources = cfg.get("sources") or []
+    if not all_sources:
         print("Aucune source d'imagerie configurée")
         return
     ensure_dir(DATA / "raster")
+    # Source dérivée « fusion » : construite à partir des mosaïques/cache locaux, jamais téléchargée.
+    derived_sources = [s for s in all_sources if s.get("derived")]
+    sources = [s for s in all_sources if not s.get("derived")]
     # Filtre optionnel : noms de sources passés en argument
     only = set(sys.argv[1:])
     by_id = {s["id"]: s for s in sources}
     optin = [s["id"] for s in sources if s.get("optIn")]
+    run_derived = [s for s in derived_sources if (not only) or (s["id"] in only)]
     if not only and optin:
         print(f"Sources opt-in ignorées par défaut : {', '.join(optin)} (activer explicitement avec : npm run data:imagery -- {' '.join(optin)})", flush=True)
     order = [
@@ -162,6 +167,9 @@ def main() -> None:
     for src in order:
         fb = by_id.get(src.get("fallback")) if src.get("fallback") else None
         results[src["id"]] = build_source(region, src, fb)
+    for ds in run_derived:
+        if ds["id"] == "fusion":
+            results["fusion"] = build_fusion_base(region)
     meta_file = DATA / "raster" / "imagery.json"
     # Fusionne avec les sources déjà construites si on n'en reconstruit qu'une partie.
     old = {}
@@ -171,7 +179,7 @@ def main() -> None:
         except Exception:  # noqa: BLE001
             old = {}
     old.update(results)
-    ordered = [old[s["id"]] for s in sources if s["id"] in old]
+    ordered = [old[s["id"]] for s in all_sources if s["id"] in old]
     out = {"width": cfg["width"], "height": cfg["height"], "defaultSource": cfg.get("defaultSource", sources[0]["id"]), "sources": ordered}
     meta_file.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nImageries prêtes : {', '.join(s['id'] for s in ordered)} ({sum(s['bytes'] for s in ordered) / 1048576:.1f} Mo)")

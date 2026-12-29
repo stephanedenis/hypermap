@@ -43,7 +43,7 @@ const MAX_DIM = 6144;
 const EXT_TILES = 600;
 const EXT_DIM = 8192;
 const CONCURRENCY = 24;
-const DEFAULT_MAX_ZOOM: Record<string, number> = { google: 20, esri: 19, 's2cloudless-2025': 14, 's2cloudless-2020': 14 };
+const DEFAULT_MAX_ZOOM: Record<string, number> = { google: 20, esri: 19, 's2cloudless-2025': 14, 's2cloudless-2020': 14, fusion: 19 };
 
 function mercY(lat: number): number {
   const r = (lat * Math.PI) / 180;

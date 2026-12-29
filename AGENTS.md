@@ -7,7 +7,7 @@ Instructions pour les agents (DSH et autres) qui travaillent dans ce dépôt.
 - **HyperMap** est une application locale de carte 3D en relief du **sud du Québec et des régions voisines** :
   relief exagérable de 1× à 80× (6× par défaut), plans d'eau, rivières, routes, frontières, localités, sommets,
   noms de rues progressifs sans chevauchement (option désactivable),
-  courbes de niveau, teinte altimétrique, **5 sources d’imagerie (+ Google Satellite en opt-in local-only)** et **bassins versants HydroBASINS**,
+  courbes de niveau, teinte altimétrique, **5 sources d’imagerie (+ Google Satellite en opt-in local-only) et une source dérivée `fusion` multi-sources / orthomosaïques locales** et **bassins versants HydroBASINS**,
   plus des couches optionnelles **Données Québec** (Cadastre, GRHQ, lits d’écoulement potentiels LiDAR).
   **Toponymie complète** OSM : 13 457 villes/villages/lieux-dits, 8 797 montagnes/collines, 61 557 lacs et 4 221 rivières
   (71 242 libellés d’eau), affichés progressivement sans chevauchement.
@@ -46,6 +46,8 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
+| `npm run imagery:fuse -- ortho --bbox O,S,E,N [--sources google,esri] [--name nom] [--publish]` | Assemble une orthomosaïque fine depuis les tuiles HD en cache (vignettage radial par tuile, recalage corrélation de phase, harmonisation couleur, nuages/raccords fondus) ; `--publish` alimente `cache/hd-tiles/fusion/` (source HD `fusion`) |
+| `npm run imagery:fuse:selftest` | Autotest Python : vignettage synthétique, recalage sous-pixel, harmonisation couleur |
 | `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut rues z12, toponymie, rails, lignes électriques) |
 | `npm run data:build -- railways bridges power` | Reconstruit les packs rails (`railways.json`), l’inventaire des ponts (`bridges.json`) et les lignes électriques (`power-lines.json`, Overpass) |
 | `npm run data:build -- manifest verify` | Réécrit seulement le manifeste puis vérifie les données |
@@ -76,7 +78,7 @@ src/
 plugins/                   plugins externes (sunlight, graticule, minimap, gods-eye-view + data licenciées + licenses.json/features.json, realtyapi)
 config/region.json         emprise, résolutions, zooms, préréglages caméra
 config/basins-*.json       palette et noms des bassins
-scripts/                   pipeline de données (dont fetch-toponyms.mjs : Overpass complet), e2e, benchmark, captures
+scripts/                   pipeline de données (dont fetch-toponyms.mjs : Overpass complet, data/fuse_imagery.py : fusion/orthomosaïques), e2e, benchmark, captures
 server/index.mjs           serveur local de production (statiques, gzip, Range, /api/plugins, /api/overlay*, /api/health)
 server/overlay-proxy.mjs   WMS/ArcGIS (Cadastre 2048 px, GRHQ, LiDAR) + tuiles HD (Google z20, Esri z19, EOX z14) + fiche lot /api/cadastre/lot ; cache via cache-store
 server/cache-store.mjs     racine du cache local (cache/ ou HYPERMAP_CACHE_DIR), statistiques /api/cache/stats
@@ -174,8 +176,27 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   plugin demande `resultCount=6` pour Centris et 100 pour Realtor.ca, arrondit la cible à 0,01° et le rayon à 1 km
   (signature de requête) pour limiter les crédits. Sans clé : 503 `{noKey:true}` avant tout appel amont. Ne pas ajouter de
   requête amont sans cache/validation ; respecter les conditions RealtyAPI (pas de revente/redistribution de l'accès).
+- **Fusion d’imagerie et orthomosaïques** : `scripts/data/fuse_imagery.py` (module importé par `build-imagery.py`)
+  fournit `base` (fusion des mosaïques `data/raster/imagery-*.jpg` → `imagery-fusion.jpg/.json`, source dérivée
+  `fusion` déclarée `derived: true` dans `config/region.json`, reconstruite en fin d’étape imagery ou via
+  `data:imagery -- fusion`, jamais téléchargée) et `ortho` (assemblage des tuiles du cache `cache/hd-tiles/<source>/<z>/`
+  → `data/ortho/<nom>.jpg` + `.jgw` + `.json`, `--publish` écrivant les tuiles 256 px dans `cache/hd-tiles/fusion/<z>/`).
+  Vignettage : ajustement robuste log-luminance plan + `d·r²`, seuil `d < −0.035`, symétrie ≥ 6/8 secteurs,
+  correction plafonnée `|d| ≤ 0.22`, force 0.85, gain 0.55–1,35 — ne pas relâcher ces garde-fous (faux positifs sur
+  eau/forêt/ombres). Recalage : corrélation de phase sous-pixel appliquée seulement si confiance > 4,5 et ≤ 16 px.
+  Nuages : pixels très clairs, peu saturés ET à faible texture locale (les toits blancs ne doivent pas déclencher un
+  remplacement). Sorties : projection EPSG:3857 par défaut ou `epsg4326`, worldfile + métadonnées d’audit.
+  Aucune pose/RPC caméra n’est disponible : ne pas prétendre « deviner » un angle réel ; seules les corrections
+  empiriques ci-dessus sont estimées. La source HD `fusion` (`server/overlay-proxy.mjs`, `local: true`, maxZoom 19)
+  sert les tuiles publiées dans `cache/hd-tiles/fusion/` et **retombe sur Esri** ailleurs ; la route
+  `/api/imagery-tile/fusion/...` doit accepter les coordonnées valides même si `buildHdTileUrl` renvoie `null`.
+  Données dérivées locales ignorées par Git ; elles héritent des licences des sources (EOX CC BY-NC-SA 4.0, Google
+  local non redistribuable). `data/ortho` et `cache/hd-tiles/fusion` restent hors ligne. Photogrammétrie : voir
+  `docs/IMAGERY_FUSION.md` (pas de stéréo dans les orthophotos actuelles ; pistes HRDEM/LiDAR, drone SfM, stéréo
+  satellite). `build-imagery.py` doit garder `derived` hors de la liste des sources téléchargées et conserver l’ordre du
+  manifeste (`all_sources`). `npm run imagery:fuse:selftest` doit passer.
 - **Imagerie multi-sources** : `manifest.imagery.sources` liste 5 mosaïques par défaut (`esri`, `s2cloudless-2025`,
-  `s2cloudless-2020`, `gibs`, `usgs`) + `google` en opt-in local (conditions Google Maps, ne pas redistribuer, tuiles
+  `s2cloudless-2020`, `gibs`, `usgs`) + `google` en opt-in local + `fusion` dérivée locale (conditions Google Maps, ne pas redistribuer, tuiles
   natives jusqu’à z20, `optIn: true` dans `config/region.json`). `TerrainLayer` garde un cache `Map<id, WebGLTexture>` ; `state.imagerySource`
   sélectionne la texture active, `Renderer.ensureImagerySource()` charge la nouvelle source sans bloquer l'ancienne.
   Les tuiles EOX sans données et les tuiles USGS hors États-Unis sont remplacées par Esri dans `build-imagery.py`.
@@ -298,7 +319,8 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 | Donnée | Source | Script | Sortie |
 |---|---|---|---|
 | MNT 8192×4096, z11 Terrarium | AWS Open Data / Mapzen | `scripts/data/build-dem.py` | `data/dem/height.f16`, `normal.bin`, `meta.json` |
-| Imagerie 8192×4096 (5 sources + Google opt-in) | Google Satellite z10 ; Esri World Imagery z10 ; EOX Sentinel-2 cloudless 2025/2020 z10 ; NASA GIBS MODIS Terra 2024-09-15 z9 ; USGS NAIP z10 | `scripts/data/build-imagery.py` (filtre par ids en argument) | `data/raster/imagery-<id>.jpg`, `imagery.json` |
+| Imagerie 8192×4096 (5 sources + Google opt-in + fusion) | Google Satellite z10 ; Esri World Imagery z10 ; EOX Sentinel-2 cloudless 2025/2020 z10 ; NASA GIBS MODIS Terra 2024-09-15 z9 ; USGS NAIP z10 ; fusion dérivée | `scripts/data/build-imagery.py` + `fuse_imagery.py base` | `data/raster/imagery-<id>.jpg`, `imagery-fusion.jpg`, `imagery.json`, `imagery-fusion.json` |
+| Orthomosaïque fine locale | tuiles HD en cache | `fuse_imagery.py ortho [--publish]` | `data/ortho/*` + `cache/hd-tiles/fusion/<z>/` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
 | Noms de rues z12 | OpenFreeMap / OSM (tuiles z12 des localités) | `scripts/fetch-streets.mjs` | `data/labels/streets.json` (≈ 23 000 libellés) |
 | Recherche d’adresses | Nominatim / OpenStreetMap (ODbL, politique d’usage) | `server/search-proxy.mjs` (`/api/search`) | cache `cache/search/` (permanent) + index local hors-ligne |

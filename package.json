@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "HyperMap — carte 3D en relief du sud du Québec : exagération extrême, bassins versants, routes 3D et plugins.",
+  "description": "HyperMap \u2014 carte 3D en relief du sud du Qu\u00e9bec : exag\u00e9ration extr\u00eame, bassins versants, routes 3D et plugins.",
   "license": "MIT",
   "scripts": {
     "setup": "node scripts/setup.mjs",
@@ -28,7 +28,10 @@
     "test:e2e": "node scripts/e2e-smoke.mjs",
     "benchmark": "node scripts/benchmark.mjs",
     "screenshots": "node scripts/make-screenshots.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "imagery:fuse": "node scripts/py.mjs scripts/data/fuse_imagery.py",
+    "imagery:fuse:base": "node scripts/py.mjs scripts/data/fuse_imagery.py base",
+    "imagery:fuse:selftest": "node scripts/py.mjs scripts/data/fuse_imagery.py --selftest"
   },
   "devDependencies": {
     "@mapbox/vector-tile": "^3.0.0",

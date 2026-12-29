@@ -10,7 +10,7 @@
 **HyperMap** est une application locale de cartographie 3D en relief : elle affiche le sud du Québec et les provinces
 et États voisins (Ontario, Nouveau-Brunswick, Nouvelle-Écosse, Maine, New Hampshire, Vermont, New York…) dans un cadre
 rectangulaire navigable, avec un relief exagérable de **1× à 80×**, les plans d'eau, les rivières, les routes, les
-frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, **cinq sources d'imagerie satellite (+ Google Satellite en opt-in local)**, **chemins de fer, lignes électriques, sentiers et bâtiments 3D**, le plugin **God's Eye View** (vols, séismes, satellites, feux, infrastructures) et son registre de licences,
+frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, **cinq sources d'imagerie satellite (+ Google Satellite en opt-in local, et une source dérivée `fusion` multi-sources / orthomosaïques issues du cache)**, **chemins de fer, lignes électriques, sentiers et bâtiments 3D**, le plugin **God's Eye View** (vols, séismes, satellites, feux, infrastructures) et son registre de licences,
 les **bassins versants** et des couches optionnelles **Données Québec** (Cadastre, GRHQ, lits d'écoulement LiDAR).
 
 Le moteur est écrit à la main en **WebGL2 + TypeScript**, sans framework de rendu ni dépendance runtime. Les données
@@ -104,7 +104,7 @@ dépendances npm si besoin, puis exécute `npm run data:build`. Prérequis : Nod
 `Pillow` et `requests`, accès réseau pour le premier téléchargement (tuiles MNT, imagerie, vecteurs, HydroBASINS).
 Compter quelques minutes au premier passage ; les tuiles sont ensuite mises en cache dans `data/cache/`.
 
-Étapes séparées : `npm run data:dem`, `data:imagery` (les 6 sources ; arguments possibles : `google esri s2cloudless-2025`),
+Étapes séparées : `npm run data:dem`, `data:imagery` (les 6 sources + fusion dérivée ; arguments possibles : `google esri s2cloudless-2025 fusion`),
 `data:vectors`, `data:streets` (noms de rues z12), `data:watermask`, `data:basins`, `data:manifest`, `data:verify`.
 Le premier build télécharge aussi les tuiles Google (1 749), EOX (2 × 1 749), GIBS (~460) et USGS (1 749), soit quelques
 minutes supplémentaires, puis les mises en cache. Les données à la demande (imagerie HD, couches Données Québec, rues/eau
@@ -152,7 +152,7 @@ bassins ensuite, puis noms de routes. Les grands axes (z10/z11) apparaissent en 
 rues secondaires puis tertiaires issues des tuiles z12 s'ajoutent, en privilégiant les rues locales. L'option
 **Noms de rues** du groupe *Repères* masque ou réaffiche ces libellés sans toucher aux noms de villes.
 
-### Imagerie satellite : cinq sources (+ Google Satellite en opt-in)
+### Imagerie satellite : cinq sources (+ Google Satellite en opt-in) + fusion locale multi-sources
 
 Le sélecteur **Source d’imagerie** (groupe *Altimétrie*) commute entre cinq mosaïques locales construites par
 `npm run data:imagery`, plus **Google Satellite** en option *opt-in* (non téléchargée par le build standard, voir ci-dessous) ; la bascule est instantanée une fois la texture chargée (cache GPU par source). Pour voir
@@ -476,7 +476,8 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Donnée | Source | Traitement | Sortie |
 |---|---|---|---|
 | Relief | Terrain Tiles (Terrarium) z11, AWS Open Data / Mapzen — 6 784 tuiles | Mosaïque, rééchantillonnage bilinéaire, normales RG8, float16 | `data/dem/height.f16` (67 Mo), `normal.bin` (67 Mo), `meta.json` |
-| Imagerie (6 sources) | Google Satellite z10, Esri World Imagery z10, EOX Sentinel-2 cloudless 2025 et 2020 z10, NASA GIBS MODIS Terra 2024-09-15 z9, USGS NAIP z10 | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud, repli Esri pour les tuiles sans données | `data/raster/imagery-<id>.jpg` (6 fichiers, 46 Mo), `imagery.json` (8192×4096) |
+| Imagerie (6 sources + `fusion`) | Google Satellite z10, Esri World Imagery z10, EOX Sentinel-2 cloudless 2025 et 2020 z10, NASA GIBS MODIS Terra 2024-09-15 z9, USGS NAIP z10 ; fusion dérivée des bases disponibles | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud, repli Esri ; fusion qualité/netteté/nuages/couleur | `data/raster/imagery-<id>.jpg`, `imagery-fusion.jpg`, `imagery.json`, `imagery-fusion.json` |
+| Orthomosaïque fine depuis cache | tuiles HD en cache (`cache/hd-tiles/<source>/<z>/<x>_<y>.jpg`) | `scripts/data/fuse_imagery.py ortho` | `data/ortho/<nom>.jpg` + `.jgw` + `.json` ; tuiles publiées `cache/hd-tiles/fusion/<z>/` (source HD `fusion`) |
 | Vecteurs | OpenFreeMap / OpenMapTiles / OpenStreetMap, z6 à z11 | Découpage MVT, simplification Douglas-Peucker (0,1 km à z11 pour l'eau), filtrage des petits plans d'eau, rubans, lieux, sommets, noms de routes (z10/z11) | `data/vectors/z6..z11.hmpk` (2,9 Mo à 190 Mo) |
 | Noms de rues | OpenFreeMap / OpenStreetMap, tuiles z12 des zones habitées | 15 860 tuiles z12 (parents z11 avec localité), extraction des classes carrossables hors jonctions/tunnels, dédoublonnage | `data/labels/streets.json` (23 367 libellés, 1,6 Mo) |
 | Toponymie complète | OpenStreetMap via Overpass API (villes/villages, montagnes/collines, lacs, rivières) | Requêtes Overpass en cache `data/cache/toponyms/`, dédoublonnage, tri de priorité, altitude MNT complémentaire | `data/labels/toponyms.json` (10,3 Mo : 13 457 lieux, 8 797 montagnes/collines, 71 242 libellés d’eau) |
