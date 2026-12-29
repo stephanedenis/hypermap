@@ -26,8 +26,9 @@ nécessaire pour utiliser l'application.
 - **Imagerie satellite multi-sources** : cinq mosaïques locales 8192×4096 commutables à chaud — Esri World Imagery,
   Sentinel-2 cloudless 2025 et 2020 (EOX), NASA GIBS MODIS Terra (2024-09-15) et USGS NAIP + repli Esri. Le sélecteur
   « Source d’imagerie » se trouve dans le groupe *Altimétrie* ; le changement est immédiat et sans réseau. À zoom
-  rapproché (≤ 140 km), une **imagerie haute résolution** Esri (export ArcGIS 2048 px) ou Sentinel-2 cloudless (WMS EOX)
-  est superposée à la mosaïque régionale, avec une bascule indépendante « Imagerie haute résolution ».
+  rapproché (≤ 140 km), une **imagerie à résolution maximale** (tuiles natives Web Mercator : Esri jusqu’à z19, Sentinel-2
+  cloudless jusqu’à z14) est assemblée en mosaïque et superposée à la mosaïque régionale, avec une bascule indépendante
+  « Imagerie haute résolution ».
 - **Couches optionnelles Données Québec** : Cadastre du Québec (lots rénovés, zoom maximal), GRHQ
   (hydrographie détaillée officielle) et lits d’écoulement potentiels issus du LiDAR (MRNF), chargés à la demande par
   un proxy local avec cache disque, opacité réglable, drapés sur le relief dans le shader du terrain. Désactivées par
@@ -152,15 +153,23 @@ l’imagerie seule, désactiver *Teinte altimétrique* et *Bassins versants*.
 Les cinq fichiers `data/raster/imagery-<id>.jpg` (36 Mo au total) et `imagery.json` décrivent les sources ; le manifeste
 et le pied de page reprennent les attributions.
 
-**Imagerie haute résolution à la demande.** Dès que la caméra est à ≤ 140 km et que « Imagerie haute résolution » est
-activée, le proxy local demande une image d’emprise visible (2048 px) en EPSG:4326 :
-- **Esri World Imagery** : export ArcGIS (`World_Imagery/MapServer/export`, `bboxSR=imageSR=4326`) ;
-- **Sentinel-2 cloudless 2020 / 2025** : WMS EOX (`tiles.maps.eox.at/wms`, `srs=EPSG:4326`, 10 m) ;
-- **NASA GIBS** et **USGS NAIP** n’ont pas d’export haute résolution : ils utilisent la mosaïque régionale 8192×4096.
+**Imagerie à résolution maximale (tuiles natives).** Dès que la caméra est à ≤ 140 km et que « Imagerie haute
+résolution » est activée, le client télécharge les **tuiles natives Web Mercator** de la source via le proxy local
+(`/api/imagery-tile/<source>/<z>/<x>/<y>`, cache disque `data/cache/overlays/hd-tiles/<source>/<z>/`), les assemble dans
+un canvas puis les dresse sur le relief :
+- **Esri World Imagery** : tuiles jusqu’à **z19** (~0,3 m/px au Québec, 256 px/tuile) ;
+- **Sentinel-2 cloudless 2020 / 2025** : tuiles EOX jusqu’à **z14** (~6,7 m/px au Québec, natif 10 m) ;
+- **NASA GIBS** et **USGS NAIP** n’ont pas de tuiles HD : ils utilisent la mosaïque régionale 8192×4096.
 
-Ces images sont mises en cache dans `data/cache/overlays/hd-<source>/`. La bascule « Imagerie haute résolution » du
-groupe *Altimétrie* est indépendante de la source, du cadastre et des couches hydrographiques : on peut comparer
-l’imagerie régionale et le détail HD, ou désactiver le HD tout en gardant le cadastre affiché.
+Le zoom de mosaïque est choisi **le plus élevé possible** pour l’emprise visible (18 % de marge) dans un budget de
+**320 tuiles et 6144 px** par côté (ex. : z16, ~300 tuiles, mosaïque ~5600×3500 px à 4 km de distance). Le temps de
+chargement du premier affichage d’une zone est de quelques secondes (progression dans les journaux du HUD/console), puis
+les tuiles sont servies par le cache disque et le cache navigateur. La mosaïque est en Web Mercator : le shader convertit
+la latitude équirectangulaire en ordonnée Mercator (`uHdMerc`, `uLatRange`) pour un alignement exact avec le MNT, le
+cadastre et la GRHQ. La bascule « Imagerie haute résolution » du groupe *Altimétrie* est indépendante de la source, du
+cadastre et des couches hydrographiques : on peut comparer l’imagerie régionale et le HD, ou désactiver le HD tout en
+gardant le cadastre affiché. L’endpoint `/api/imagery-hd/<source>` (export EPSG:4326) reste disponible pour compatibilité
+et tests, mais n’est plus utilisé par le client.
 
 ![Sentinel-2 cloudless 2025 sans teinte hypsométrique](docs/screenshots/imagerie-sentinel2.jpg)
 
@@ -189,10 +198,15 @@ z12–z14 autour de la cible via `/api/detail?z=…&bbox=…` :
 - quand **GRHQ** ou **LiDAR** (couches officielles, peintes dans le shader du terrain avant ce détail) sont actifs, les
   polygones d’eau et ruisseaux OSM détaillés sont **masqués** pour ne jamais superposer deux jeux hydrographiques
   divergents : la GRHQ officielle, alignée avec le cadastre du Québec, fait alors référence ;
-- toutes les images (cadastre, GRHQ, LiDAR, imagerie HD) sont demandées en **EPSG:4326** (ArcGIS `imageSR=4326`, WMS
-  1.1.1 `srs=EPSG:4326`) puis échantillonnées dans le même repère équirectangulaire que le terrain et l’imagerie, sans
-  décalage de reprojection ; les couches Données Québec sont dessinées au-dessus de l’imagerie HD, et le cadastre reste
-  visible par-dessus l’imagerie HD (contrôlé par un test de pixels e2e) ;
+- **corrélation et alignement** : les images WMS/ArcGIS (cadastre, GRHQ, LiDAR) sont demandées en **EPSG:4326**
+  (`imageSR=4326`, WMS 1.1.1 `srs=EPSG:4326`) puis échantillonnées dans le même repère équirectangulaire que le terrain
+  et l’imagerie, sans décalage de reprojection. Les services ArcGIS `export` **ajustent l’emprise pour conserver le
+  rapport d’aspect de l’image** (`adjustAspectRatio`) : les dimensions demandées sont donc calculées dans le rapport
+  d’aspect **en degrés** de la bbox (`imageSizeFor`) et non en kilomètres, sinon le cadastre était étiré de ~40 % et
+  l’imagerie HD décalée de ~20 %. L’imagerie HD en tuiles Web Mercator est elle convertie en latitude Mercator dans le
+  shader. Résultat : cadastre, GRHQ, rues/plans d’eau détaillés et imagerie HD se superposent au même endroit ; les
+  couches Données Québec sont dessinées au-dessus de l’imagerie HD et le cadastre reste visible par-dessus (test de
+  pixels e2e) ; pour une hydrographie officielle alignée au cadastre, activer GRHQ (qui masque les plans d’eau OSM) ;
 - les villes et villages sont toujours placés avant les noms de rues et d’eau, qui ne prennent que l’espace libre.
 
 L’image est drapée sur le terrain par le shader (rectangles UV, échantillonnage RGBA, mipmaps) : elle suit le relief,
@@ -212,6 +226,20 @@ tant qu’elles sont désactivées.
 | `exag` | `?exag=45` | Exagération initiale (1 à 80) |
 | `dpr` / `scale` | `?dpr=1.5` ou `?scale=0.8` | Force la résolution du tampon WebGL au lieu du mode adaptatif |
 | `help=1` | `?help=1` | Ouvre l'aide au démarrage |
+| `imagerySource`, `hdImagery`, `imagery`, `cadastre`, `grhq`, `lidar`, `roads`, `water`, `basins`, `contours`, `hypsometric`, `places`, `peaks`, `roadNames`, `boundaries`, `basinOpacity`, `cadastreOpacity`, `grhqOpacity`, `lidarOpacity`… | `?cadastre=1&grhq=1&imagerySource=s2cloudless-2025` | Réglages et couches (booléens `1`/`0`, nombres, source d’imagerie validée contre le manifeste) |
+
+### Permalien : l’URL suit la vue
+
+L’adresse de la barre du navigateur est **mise à jour automatiquement** (via `history.replaceState`, sans créer
+d’entrées d’historique) dès que la caméra se stabilise ou que les couches changent : elle contient toujours `lon`, `lat`,
+`dist`, `yaw`, `pitch`, `immediate=1`, `exag` si différent de 6, et uniquement les réglages/couches non par défaut. Le
+bouton **🔗 Copier le lien de la vue** de la barre supérieure copie cette URL. Il suffit de la rouvrir pour retrouver
+exactement la même vue, la même source d’imagerie et les mêmes couches (les paramètres `dpr`/`scale` sont conservés ;
+la rotation automatique n’est pas partagée). Exemple :
+
+```
+http://127.0.0.1:4173/?lon=-71.245&lat=46.825&dist=4.2&yaw=0&pitch=89&immediate=1&exag=1&cadastre=1&grhq=1
+```
 
 ## Architecture
 
@@ -226,7 +254,7 @@ tant qu’elles sont désactivées.
 │   ├─ TerrainLayer   MNT R16F + normales RG8 + imageries multi-sources + bassins     │
 │   │                 + masque d'eau + 3 overlays WMS/ArcGIS ; quadtree LOD 48×48    │
 │   ├─ DynamicOverlayLayer  images Cadastre/GRHQ/LiDAR via /api/overlay, cache local │
-│   ├─ HdImageryLayer      imagerie HD Esri/EOX via /api/imagery-hd (≤ 140 km)       │
+│   ├─ HdImageryLayer      tuiles natives HD Esri/EOX via /api/imagery-tile (≤ 140 km)│
 │   ├─ DetailLayer         rues locales/ruisseaux/plans d'eau z12–z14 via /api/detail│
 │   ├─ VectorLayer    rivières / routes / frontières en rubans GPU par zoom          │
 │   ├─ BasinLayer     contours des bassins densifiés                                 │
@@ -395,10 +423,10 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 29 tests unitaires Vitest
+npm test             # 33 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 41 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 43 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
@@ -407,9 +435,10 @@ Le test e2e vérifie notamment : WebGL2 matériel, chargement des 9 plugins (28 
 clic droit = orbite, zoom vers le curseur, apparition sans chevauchement des noms de villes et de rues, **priorité des
 villes/villages sur les noms de rues**, option « Noms de rues » désactivable, préréglage Gaspésie avec bascule z11,
 boussole, boutons + / −, bascule 2D/3D, clavier, contrôles des plugins, exagération 60×, export PNG téléchargé, API et
-affichage effectif des trois couches Données Québec (Cadastre, LiDAR, GRHQ), **imagerie haute résolution active et
-découplée**, **test de pixels prouvant que le cadastre est dessiné au-dessus de l’imagerie HD**, **détail z14 (rues,
-ruisseaux, plans d’eau, libellés)**, résolution adaptative en 4K et absence d’erreurs console.
+affichage effectif des trois couches Données Québec (Cadastre, LiDAR, GRHQ), **imagerie HD en tuiles natives (z16,
+~308 tuiles, mosaïque 5632×3584) et bascule découplée**, **test de pixels prouvant que le cadastre est dessiné au-dessus
+de l’imagerie HD**, **détail z14 (rues, ruisseaux, plans d’eau, libellés)**, **permalien (URL mise à jour et réouverture
+directe de la même vue avec la GRHQ active)**, résolution adaptative en 4K et absence d’erreurs console.
 
 ## Limites et choix assumés
 
@@ -446,9 +475,12 @@ ruisseaux, plans d’eau, libellés)**, résolution adaptative en 4K et absence 
   Internet. Il peut différer de quelques mètres des données officielles : pour une hydrographie et un cadastre cohérents,
   activer **GRHQ** (hydrographie officielle) qui masque automatiquement le détail OSM de l’eau. Le masque d’eau régional
   8192×4096 reste approximatif au-delà de 30 km ; les polygones d’eau détaillés ne couvrent que l’emprise de détail
-  autour de la cible. L’imagerie HD n’est disponible que pour Esri et Sentinel-2 cloudless (pas GIBS ni USGS), à ≤ 140 km
-  et en 2048 px ; elle est mise en cache mais nécessite Internet au premier affichage. L’imagerie HD et le cadastre
-  peuvent présenter de légers écarts de géoréférencement propres aux sources (orthophotos Esri vs cadastre officiel).
+  autour de la cible. L’imagerie HD en tuiles natives n’est disponible que pour Esri (z19) et Sentinel-2 cloudless (z14),
+  pas GIBS ni USGS ; à ≤ 140 km, avec un budget de 320 tuiles / 6144 px par mosaïque et quelques secondes de chargement
+  au premier affichage d’une zone (ensuite cache disque/navigateur). Les tuiles Esri z20 ne sont pas garanties (non
+  natives) : le zoom maximal utilisé est z19. Malgré l’alignement géométrique exact des couches, l’imagerie Esri et le
+  cadastre officiel peuvent présenter de légers écarts de géoréférencement propres aux sources ; la GRHQ et le cadastre,
+  issus du même référentiel gouvernemental, sont cohérents entre eux.
   Le MNT Terrarium, les vecteurs OSM/OpenMapTiles, EOX, NASA, USGS, Esri et HydroBASINS ont leurs licences propres.
 - **Premier build réseau** : `npm run data:build` télécharge plusieurs centaines de Mo de tuiles sources. Les données
   générées ne sont pas committées.

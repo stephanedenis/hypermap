@@ -6,6 +6,7 @@ import { HypermapRenderer, type RendererCallbacks } from './engine/renderer';
 import { AppUI } from './ui/app-ui';
 import { builtinPlugins } from './plugins/builtins';
 import { DEFAULT_STATE, type AppState, type Manifest } from './types';
+import { encodeViewSearch, parseStateParams, type PreservedParam } from './core/permalink';
 
 async function boot(): Promise<void> {
   const glCanvas = document.getElementById('gl') as HTMLCanvasElement;
@@ -26,7 +27,8 @@ async function boot(): Promise<void> {
     return;
   }
 
-  const store = new Store<AppState>({ ...DEFAULT_STATE, imagerySource: manifest.imagery?.defaultSource ?? DEFAULT_STATE.imagerySource });
+  const effectiveDefaults: AppState = { ...DEFAULT_STATE, imagerySource: manifest.imagery?.defaultSource ?? DEFAULT_STATE.imagerySource };
+  const store = new Store<AppState>({ ...effectiveDefaults });
   const callbacks: RendererCallbacks = {};
   const renderer = new HypermapRenderer(glCanvas, overlayCanvas, manifest, store, callbacks);
   let host!: PluginHost;
@@ -58,6 +60,7 @@ async function boot(): Promise<void> {
   applyUrlParams();
   renderer.start();
   ui.hideBoot();
+  startPermalinkSync();
 
   // Surface de débogage / automatisation (tests e2e, benchmark, console).
   (window as unknown as Record<string, unknown>).hypermap = { renderer, store, host, manifest, ui };
@@ -65,6 +68,8 @@ async function boot(): Promise<void> {
 
   function applyUrlParams(): void {
     const params = new URLSearchParams(location.search);
+    // Réglages et couches dans l'URL (ex. ?cadastre=1&grhq=1&imagerySource=s2cloudless-2025).
+    store.update(parseStateParams(params, effectiveDefaults, manifest.imagery?.sources.map((src) => src.id)));
     const view = params.get('view');
     if (view) {
       const preset = [...manifest.camera.presets, ...host.presets].find((p) => p.id === view);
@@ -88,6 +93,30 @@ async function boot(): Promise<void> {
     const exag = numberParam('exag');
     if (exag != null) store.set('exaggeration', Math.min(80, Math.max(1, exag)));
     if (params.get('help') === '1') ui.toggleHelp();
+  }
+
+  /** L'URL suit la vue (caméra + couches) pour être copiée/partagée et rouvrir directement la même vue. */
+  function startPermalinkSync(): void {
+    const initial = new URLSearchParams(location.search);
+    const preserved: PreservedParam[] = ['dpr', 'scale']
+      .map((name) => ({ name, value: initial.get(name) ?? '' }))
+      .filter((entry) => entry.value !== '');
+    let lastSearch = '';
+    const sync = () => {
+      if (store.get('autoRotate')) return;
+      const cam = renderer.camera.getState();
+      const search = encodeViewSearch(
+        { lon: cam.lon, lat: cam.lat, distance: cam.distance, yaw: cam.yaw, pitch: cam.pitch },
+        store.all(), effectiveDefaults, preserved,
+      );
+      if (search === lastSearch && location.search === search) return;
+      lastSearch = search;
+      if (location.search !== search) history.replaceState(null, '', `${location.pathname}${search}${location.hash}`);
+    };
+    sync();
+    window.setInterval(sync, 400);
+    window.addEventListener('beforeunload', sync);
+    window.addEventListener('hypermap:sync-url', sync);
   }
 }
 

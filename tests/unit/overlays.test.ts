@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OVERLAY_SOURCES, overlaySourcesPublic, parseBBox, imageSizeFor, buildUpstreamUrl, HD_IMAGERY_SOURCES, hdImageryPublic, buildHdImageryUrl } from '../../server/overlay-proxy.mjs';
+import { OVERLAY_SOURCES, overlaySourcesPublic, parseBBox, imageSizeFor, buildUpstreamUrl, HD_IMAGERY_SOURCES, hdImageryPublic, buildHdImageryUrl, HD_TILE_SOURCES, buildHdTileUrl } from '../../server/overlay-proxy.mjs';
 
 describe('Proxy des couches optionnelles Données Québec', () => {
   it('expose les trois sources (Cadastre, GRHQ, LiDAR) avec attribution', () => {
@@ -22,15 +22,16 @@ describe('Proxy des couches optionnelles Données Québec', () => {
     expect(parseBBox('-71.65,48.42,-71.27,48.68')).not.toBeNull();
   });
 
-  it('dimensionne l’image selon l’aspect en km', () => {
-    const square = imageSizeFor({ west: -73, south: 45, east: -72.8, north: 45.1 }, 2048);
-    expect(Math.max(square.width, square.height)).toBe(2048);
-    expect(square.height).toBeGreaterThan(200);
-    expect(square.width).toBe(2048);
-    const wide = imageSizeFor({ west: -74, south: 46, east: -68, north: 48.5 }, 2048);
+  it('dimensionne l’image selon l’aspect en degrés EPSG:4326 (compatibilité ArcGIS adjustAspectRatio)', () => {
+    const wide = imageSizeFor({ west: -73, south: 45, east: -72.8, north: 45.1 }, 2048);
     expect(wide.width).toBe(2048);
-    expect(wide.height).toBeGreaterThan(700);
-    expect(wide.height).toBeLessThan(1400);
+    expect(wide.height).toBe(1024);
+    const tall = imageSizeFor({ west: -73, south: 45, east: -72.9, north: 45.4 }, 2048);
+    expect(tall.height).toBe(2048);
+    expect(tall.width).toBe(512);
+    const large = imageSizeFor({ west: -74, south: 46, east: -68, north: 48.5 }, 2048);
+    expect(large.width).toBe(2048);
+    expect(large.height).toBe(853);
   });
 
   it('construit les URL amont WMS 1.1.1 et ArcGIS export', () => {
@@ -75,5 +76,16 @@ describe('Proxy des couches optionnelles Données Québec', () => {
     expect(eox.searchParams.get('format')).toBe('image/jpeg');
     expect(buildHdImageryUrl('usgs', bbox, 1600, 900)).toBeNull();
     expect(buildHdImageryUrl('gibs', bbox, 1600, 900)).toBeNull();
+  });
+
+  it('construit les URL de tuiles natives Web Mercator (Esri z19, EOX z14)', () => {
+    expect(HD_TILE_SOURCES.esri.maxZoom).toBe(19);
+    expect(HD_TILE_SOURCES['s2cloudless-2025'].maxZoom).toBe(14);
+    expect(hdImageryPublic().tileSources.esri.maxZoom).toBe(19);
+    expect(buildHdTileUrl('esri', 19, 154992, 187550)).toBe('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/19/187550/154992');
+    expect(buildHdTileUrl('s2cloudless-2025', 14, 4843, 5860)).toBe('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/14/5860/4843.jpg');
+    expect(buildHdTileUrl('esri', 20, 1, 1)).toBeNull();
+    expect(buildHdTileUrl('esri', 3, 8, 1)).toBeNull();
+    expect(buildHdTileUrl('usgs', 14, 1, 1)).toBeNull();
   });
 });

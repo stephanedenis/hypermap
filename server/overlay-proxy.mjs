@@ -40,8 +40,61 @@ export const HD_IMAGERY_SOURCES = {
 };
 export const HD_IMAGERY_MAX_DISTANCE_KM = 140;
 
+// Tuiles natives Web Mercator pour l'imagerie à résolution maximale (maxZoom = zoom natif de la source).
+export const HD_TILE_SOURCES = {
+  esri: {
+    maxZoom: 19, ext: 'jpg',
+    url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+  },
+  's2cloudless-2025': {
+    maxZoom: 14, ext: 'jpg',
+    url: (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/${z}/${y}/${x}.jpg`,
+  },
+  's2cloudless-2020': {
+    maxZoom: 14, ext: 'jpg',
+    url: (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/${z}/${y}/${x}.jpg`,
+  },
+};
+
 export function hdImageryPublic() {
-  return { sources: Object.keys(HD_IMAGERY_SOURCES), maxDistanceKm: HD_IMAGERY_MAX_DISTANCE_KM };
+  return {
+    sources: Object.keys(HD_IMAGERY_SOURCES),
+    maxDistanceKm: HD_IMAGERY_MAX_DISTANCE_KM,
+    tileSources: Object.fromEntries(Object.entries(HD_TILE_SOURCES).map(([id, t]) => [id, { maxZoom: t.maxZoom, tileSize: 256 }])),
+  };
+}
+
+export function buildHdTileUrl(sourceId, z, x, y) {
+  const source = HD_TILE_SOURCES[sourceId];
+  if (!source || !Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) return null;
+  if (z < 0 || z > source.maxZoom) return null;
+  const n = 2 ** z;
+  if (x < 0 || y < 0 || x >= n || y >= n) return null;
+  return source.url(z, x, y);
+}
+
+async function getHdTile(root, sourceId, z, x, y) {
+  const source = HD_TILE_SOURCES[sourceId];
+  if (!source) return null;
+  const url = buildHdTileUrl(sourceId, z, x, y);
+  if (!url) return null;
+  const dir = path.join(root, 'data/cache/overlays/hd-tiles', sourceId, String(z));
+  const file = path.join(dir, `${x}_${y}.${source.ext}`);
+  if (fs.existsSync(file) && fs.statSync(file).size > 0) return { buffer: fs.readFileSync(file), mime: 'image/jpeg', cached: true };
+  const key = `tile:${sourceId}:${z}:${x}:${y}`;
+  if (inFlight.has(key)) return inFlight.get(key).then((r) => ({ ...r, cached: false }));
+  const task = (async () => {
+    const buffer = await fetchUpstream(url);
+    const info = sniffImageType(buffer);
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, `${x}_${y}.${info.ext}`);
+    const tmp = `${target}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, buffer);
+    fs.renameSync(tmp, target);
+    return { buffer, mime: info.mime, cached: false };
+  })().finally(() => inFlight.delete(key));
+  inFlight.set(key, task);
+  return task;
 }
 
 /** URL amont d'une image haute résolution (Esri ArcGIS export ou WMS EOX Sentinel-2 cloudless), en EPSG:4326. */
@@ -81,12 +134,14 @@ export function parseBBox(raw) {
 
 /** Dimensions d'image proportionnelles à l'emprise en km, plus grand côté = maxDim. */
 export function imageSizeFor(bbox, maxDim = 2048) {
-  const kLon = 111.32 * Math.cos((((bbox.south + bbox.north) / 2) * Math.PI) / 180);
-  const wKm = (bbox.east - bbox.west) * kLon, hKm = (bbox.north - bbox.south) * 110.57;
+  // Les services ArcGIS `export` ajustent l'emprise pour conserver le rapport d'aspect de l'image
+  // (adjustAspectRatio) ; en EPSG:4326 l'image doit donc avoir le rapport d'aspect en DEGRÉS de la bbox,
+  // sinon son emprise réelle diffère de la bbox demandée et la couche est décalée/étirée dans le shader.
+  const wDeg = Math.max(1e-7, bbox.east - bbox.west), hDeg = Math.max(1e-7, bbox.north - bbox.south);
   let w, h;
-  if (wKm >= hKm) { w = maxDim; h = Math.round((maxDim * hKm) / wKm); }
-  else { h = maxDim; w = Math.round((maxDim * wKm) / hKm); }
-  return { width: Math.max(96, Math.min(maxDim, w)), height: Math.max(96, Math.min(maxDim, h)) };
+  if (wDeg >= hDeg) { w = maxDim; h = Math.round((maxDim * hDeg) / wDeg); }
+  else { h = maxDim; w = Math.round((maxDim * wDeg) / hDeg); }
+  return { width: Math.max(64, Math.min(maxDim, w)), height: Math.max(64, Math.min(maxDim, h)) };
 }
 
 /** Construit l'URL amont (WMS 1.1.1 EPSG:4326 ou ArcGIS REST export). Exportée pour les tests. */
@@ -186,6 +241,28 @@ export async function handleOverlayApi(req, res, urlObj, root) {
   };
   if (pathname === '/api/overlays/sources') {
     json(200, { sources: overlaySourcesPublic(), hdImagery: hdImageryPublic() });
+    return true;
+  }
+  if (pathname.startsWith('/api/imagery-tile/')) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { json(405, { error: 'méthode non autorisée' }); return true; }
+    const rest = pathname.slice('/api/imagery-tile/'.length).replace(/\.jpg$/i, '');
+    const parts = rest.split('/').map((v) => decodeURIComponent(v));
+    if (parts.length !== 4) { json(400, { error: 'attendu : /api/imagery-tile/<source>/<z>/<x>/<y>' }); return true; }
+    const [sourceId, zRaw, xRaw, yRaw] = parts;
+    if (!HD_TILE_SOURCES[sourceId]) { json(404, { error: `source de tuiles HD inconnue : ${sourceId}` }); return true; }
+    const z = Number(zRaw), x = Number(xRaw), y = Number(yRaw);
+    if (!buildHdTileUrl(sourceId, z, x, y)) { json(400, { error: 'coordonnées de tuile invalides ou zoom hors limite' }); return true; }
+    try {
+      const result = await getHdTile(root, sourceId, z, x, y);
+      res.writeHead(200, {
+        'Content-Type': result.mime, 'Content-Length': result.buffer.length, 'Cache-Control': 'private, max-age=86400',
+        'X-HyperMap-Tile': `${sourceId}/${z}/${x}/${y}`, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss', 'Access-Control-Allow-Origin': '*',
+      });
+      res.end(req.method === 'HEAD' ? undefined : result.buffer);
+    } catch (err) {
+      console.warn(`[imagery-tile:${sourceId}/${z}/${x}/${y}] ${err.message}`);
+      json(502, { error: `tuile HD indisponible : ${err.message}` });
+    }
     return true;
   }
   if (pathname.startsWith('/api/imagery-hd/')) {

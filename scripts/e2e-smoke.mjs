@@ -217,7 +217,7 @@ try {
   // Imagerie haute résolution + détail vectoriel z14 (même vue rapprochée)
   await page.waitForFunction(() => { const h = window.hypermap.renderer.hdStatus(); return h.active || h.error; }, null, { timeout: 60000 }).catch(() => {});
   const hd = await page.evaluate(() => { const hm = window.hypermap; return { ...hm.renderer.hdStatus(), gl: hm.renderer.gl.getError() }; });
-  check('Imagerie haute résolution (Esri export) active à zoom rapproché', hd.active && hd.sourceId === 'esri' && hd.gl === 0, hd.error ? `erreur : ${hd.error}` : `source ${hd.sourceId}, emprise HD ${hd.rect ? 'chargée' : 'absente'}`);
+  check('Imagerie haute résolution native active (tuiles Esri, zoom max)', hd.active && hd.sourceId === 'esri' && hd.zoom >= 15 && hd.tileCount > 0 && hd.width > 2048 && hd.gl === 0, hd.error ? `erreur : ${hd.error}` : `z${hd.zoom}, ${hd.tileCount} tuiles, mosaïque ${hd.width}×${hd.height}`);
   // Non-régression : le cadastre doit réellement se dessiner AU-DESSUS de l'imagerie HD (bug de shader corrigé).
   // Comparaison d'une grille de luminance 32×20 avec/sans le cadastre (le tracé clair modifie les cellules).
   const sampleGrid = () => page.evaluate(() => {
@@ -278,6 +278,18 @@ try {
   await page.locator('[data-control="quebec-data/grhq"] .ctrl-toggle').click();
   const gh = await waitOverlay('grhq', 60000);
   check('GRHQ — hydrographie détaillée active à l’échelle régionale', gh.state === true && gh.st.active && gh.gl === 0, gh.st.error ? `erreur : ${gh.st.error}` : `distance ${gh.camera.toFixed(0)} km, texture ${gh.st.rect ? 'chargée' : 'absente'}`);
+  // Permalien : l'URL suit la vue/les couches et rouvre directement la même vue.
+  await page.waitForTimeout(900);
+  const permalinkInfo = await page.evaluate(() => { const hm = window.hypermap; const cam = hm.renderer.camera.getState(); return { href: location.href, cam, grhq: hm.store.get('grhq'), grhqActive: hm.renderer.overlayStatus().grhq?.active === true }; });
+  const permalinkParams = new URL(permalinkInfo.href).searchParams;
+  const urlLon = Number(permalinkParams.get('lon')), urlLat = Number(permalinkParams.get('lat')), urlDist = Number(permalinkParams.get('dist'));
+  check('Permalien : l’URL suit la vue et les couches', Math.abs(urlLon - permalinkInfo.cam.lon) < 0.01 && Math.abs(urlLat - permalinkInfo.cam.lat) < 0.01 && Math.abs(urlDist - permalinkInfo.cam.distance) < 1.5 && permalinkParams.get('grhq') === '1' && permalinkParams.get('immediate') === '1', `lon ${permalinkParams.get('lon')}, lat ${permalinkParams.get('lat')}, dist ${permalinkParams.get('dist')}, grhq=${permalinkParams.get('grhq')}`);
+  await page.goto(permalinkInfo.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
+  await page.waitForTimeout(900);
+  await page.waitForFunction(() => { const g = window.hypermap.renderer.overlayStatus().grhq; return g.active || g.error; }, null, { timeout: 45000 }).catch(() => {});
+  const restored = await page.evaluate(() => { const hm = window.hypermap; const cam = hm.renderer.camera.getState(); return { cam, grhq: hm.store.get('grhq'), grhqActive: hm.renderer.overlayStatus().grhq?.active === true, gl: hm.renderer.gl.getError() }; });
+  check('Permalien : réouverture directe de la même vue et des mêmes couches', Math.abs(restored.cam.lon - permalinkInfo.cam.lon) < 0.01 && Math.abs(restored.cam.lat - permalinkInfo.cam.lat) < 0.01 && Math.abs(restored.cam.distance - permalinkInfo.cam.distance) < 1.5 && restored.grhq === true && restored.grhqActive && restored.gl === 0, `lon ${restored.cam.lon.toFixed(4)}, lat ${restored.cam.lat.toFixed(4)}, dist ${restored.cam.distance.toFixed(0)} km, grhq=${restored.grhq}`);
   await page.waitForTimeout(600);
 
   // Résolution adaptative en 4K.

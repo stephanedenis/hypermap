@@ -56,6 +56,7 @@ export class AppUI {
     $('mc-tilt').addEventListener('click', () => this.toggleTilt());
     $('mc-north').addEventListener('click', () => this.renderer.camera.setYaw(0));
     $('btn-reset').addEventListener('click', () => { this.renderer.resetView(); this.setActivePreset(this.manifest.camera.presets[0]?.id ?? null); });
+    $('btn-link').addEventListener('click', () => void this.copyViewLink());
     $('btn-shot').addEventListener('click', () => void this.saveScreenshot());
     $('btn-full').addEventListener('click', () => this.toggleFullscreen());
     $('btn-help').addEventListener('click', () => this.toggleHelp());
@@ -340,6 +341,18 @@ export class AppUI {
   toggleFullscreen(): void {
     if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => this.toast('Plein écran indisponible', 'error'));
     else void document.exitFullscreen?.();
+  }
+
+  private async copyViewLink(): Promise<void> {
+    // Demande une synchronisation immédiate de l'URL avant la copie (la caméra a pu bouger depuis le dernier tick).
+    window.dispatchEvent(new Event('hypermap:sync-url'));
+    const url = location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.toast('Lien de la vue copié dans le presse-papiers');
+    } catch {
+      window.prompt('Lien de la vue :', url);
+    }
   }
 
   async saveScreenshot(): Promise<void> {

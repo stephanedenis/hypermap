@@ -61,6 +61,8 @@ uniform float uOverlayAlpha2;
 uniform sampler2D uHdImagery;
 uniform vec4 uHdRect;
 uniform float uHdAlpha;
+uniform vec2 uHdMerc;
+uniform vec2 uLatRange;
 uniform vec3 uCameraPos;
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
@@ -162,7 +164,10 @@ void main() {
   // Imagerie haute résolution à la demande, puis couches optionnelles (Cadastre, GRHQ, LiDAR) : images drapées.
   // Fusion explicite dans l'ordre HD → Cadastre → GRHQ → LiDAR (les villes/rues restent des overlays 2D séparés).
   if (uHdAlpha > 0.001) {
-    vec2 th = (vUv - uHdRect.xy) / uHdRect.zw;
+    // La mosaïque HD est en tuiles Web Mercator : x linéaire en longitude, y converti depuis la latitude.
+    float lat = mix(uLatRange.x, uLatRange.y, vUv.y);
+    float merc = log(tan(0.7853981633974483 + radians(lat) * 0.5));
+    vec2 th = vec2((vUv.x - uHdRect.x) / uHdRect.z, (merc - uHdMerc.x) / (uHdMerc.y - uHdMerc.x));
     if (th.x >= 0.0 && th.x <= 1.0 && th.y >= 0.0 && th.y <= 1.0) {
       vec4 hc = texture(uHdImagery, th);
       col = mix(col, hc.rgb, clamp(hc.a * uHdAlpha, 0.0, 1.0));
@@ -216,6 +221,8 @@ export class TerrainLayer {
   private waterMaskTex: WebGLTexture | null = null;
   private widthKm = 1;
   private heightKm = 1;
+  private latSouth = 43.5;
+  private latNorth = 51;
   private maxElevationKm = 3;
   renderTriangles = 0;
   patchCount = 0;
@@ -231,6 +238,8 @@ export class TerrainLayer {
     this.manifest = manifest;
     this.widthKm = manifest.projection.widthKm;
     this.heightKm = manifest.projection.heightKm;
+    this.latSouth = manifest.region.bbox.south;
+    this.latNorth = manifest.region.bbox.north;
     this.maxElevationKm = manifest.dem.maxMeters / 1000;
     const W = manifest.dem.width, H = manifest.dem.height;
 
@@ -240,7 +249,7 @@ export class TerrainLayer {
       'uFogColor', 'uFogDensity', 'uUseImagery', 'uUseHypso', 'uContours', 'uContourStrength', 'uBasin', 'uBasinAlpha',
       'uWaterMask', 'uWaterEnabled', 'uTime',
       'uOverlay0', 'uOverlay1', 'uOverlay2', 'uOverlayRect0', 'uOverlayRect1', 'uOverlayRect2', 'uOverlayAlpha0', 'uOverlayAlpha1', 'uOverlayAlpha2',
-      'uHdImagery', 'uHdRect', 'uHdAlpha',
+      'uHdImagery', 'uHdRect', 'uHdAlpha', 'uHdMerc', 'uLatRange',
     ]);
 
     const half = new Uint16Array(heightBuffer);
@@ -374,7 +383,7 @@ export class TerrainLayer {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * 6);
   }
 
-  draw(pose: CameraPose, state: AppState, sun: Vec3, fogColor: Vec3, fogDensity: number, time = 0, overlays: OverlayBinding[] = [], hd: { active: boolean; texture: WebGLTexture | null; rect: [number, number, number, number] } | null = null): void {
+  draw(pose: CameraPose, state: AppState, sun: Vec3, fogColor: Vec3, fogDensity: number, time = 0, overlays: OverlayBinding[] = [], hd: { active: boolean; texture: WebGLTexture | null; rect: [number, number, number, number]; mercSouth: number; mercNorth: number } | null = null): void {
     if (this.instanceCount === 0) return;
     const gl = this.gl;
     gl.useProgram(this.program);
@@ -421,11 +430,14 @@ export class TerrainLayer {
     gl.activeTexture(gl.TEXTURE8);
     gl.bindTexture(gl.TEXTURE_2D, hd?.active && hd.texture ? hd.texture : this.normalTex);
     gl.uniform1i(u.uHdImagery, 8);
+    gl.uniform2f(u.uLatRange, this.latSouth, this.latNorth);
     if (hd?.active && hd.texture) {
       gl.uniform4f(u.uHdRect, hd.rect[0], hd.rect[1], hd.rect[2], hd.rect[3]);
+      gl.uniform2f(u.uHdMerc, hd.mercSouth, hd.mercNorth);
       gl.uniform1f(u.uHdAlpha, 1);
     } else {
       gl.uniform4f(u.uHdRect, 0, 0, 1, 1);
+      gl.uniform2f(u.uHdMerc, 0, 1);
       gl.uniform1f(u.uHdAlpha, 0);
     }
     gl.uniformMatrix4fv(u.uViewProj, false, pose.viewProj);

@@ -12,10 +12,10 @@ function altimetryPlugin(manifest?: Manifest): HypermapPlugin {
     activate(api) {
       api.controls.add({ id: 'hypsometric', label: 'Teinte altimétrique', type: 'toggle', order: 1, hint: 'Rampe de couleurs par altitude (0 à 2 000 m)', get: () => api.state.get('hypsometric'), set: (v) => api.state.set('hypsometric', v) });
       api.controls.add({ id: 'imagery', label: 'Imagerie satellite', type: 'toggle', order: 2, hint: 'Mosaïque satellite drapée sur le relief (voir la source ci-dessous)', get: () => api.state.get('imagery'), set: (v) => api.state.set('imagery', v) });
-      api.controls.add({ id: 'hdImagery', label: 'Imagerie haute résolution', type: 'toggle', order: 3, hint: 'Détail Esri / Sentinel-2 à zoom rapproché (≤ 140 km), superposé à la mosaïque régionale', get: () => api.state.get('hdImagery'), set: (v) => api.state.set('hdImagery', v) });
+      api.controls.add({ id: 'hdImagery', label: 'Imagerie haute résolution', type: 'toggle', order: 3, hint: 'Tuiles natives Esri (z19) / Sentinel-2 (z14) à zoom rapproché (≤ 140 km), superposées à la mosaïque régionale', get: () => api.state.get('hdImagery'), set: (v) => api.state.set('hdImagery', v) });
       api.controls.add({
         id: 'imagerySource', label: 'Source d’imagerie', type: 'select', order: 4,
-        hint: 'Mosaïques locales : Esri, Sentinel-2 cloudless 2020/2025, NASA GIBS, USGS NAIP + repli Esri. Le changement est immédiat ; l’imagerie haute résolution s’ajoute à zoom rapproché pour Esri et Sentinel-2.',
+        hint: 'Mosaïques locales : Esri, Sentinel-2 cloudless 2020/2025, NASA GIBS, USGS NAIP + repli Esri. Changement immédiat ; l’imagerie haute résolution (tuiles natives) s’ajoute à zoom rapproché pour Esri et Sentinel-2.',
         options,
         get: () => String(api.state.get('imagerySource') ?? 'esri'),
         set: (v) => { api.state.set('imagerySource', String(v)); if (!api.state.get('imagery')) api.state.set('imagery', true); },

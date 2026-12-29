@@ -9,5 +9,8 @@ export function handleOverlayApi(req: IncomingMessage, res: ServerResponse, urlO
 
 export const HD_IMAGERY_SOURCES: Record<string, any>;
 export const HD_IMAGERY_MAX_DISTANCE_KM: number;
-export function hdImageryPublic(): { sources: string[]; maxDistanceKm: number };
+export function hdImageryPublic(): { sources: string[]; maxDistanceKm: number; tileSources: Record<string, { maxZoom: number; tileSize: number }> };
 export function buildHdImageryUrl(sourceId: string, bbox: OverlayBBox, width: number, height: number): string | null;
+
+export const HD_TILE_SOURCES: Record<string, { maxZoom: number; ext: string; url: (z: number, x: number, y: number) => string }>;
+export function buildHdTileUrl(sourceId: string, z: number, x: number, y: number): string | null;

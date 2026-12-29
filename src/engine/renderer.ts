@@ -180,7 +180,7 @@ export class HypermapRenderer {
           .then((data) => Array.isArray(data.labels) ? data.labels : [])
           .catch((err) => { console.warn('[HyperMap] noms de rues indisponibles:', err); return []; })
       : Promise.resolve([] as RoadName[]);
-    const overlaySourcesP = fetchJson<{ sources: OverlaySourceMeta[]; hdImagery?: { sources: string[]; maxDistanceKm: number } }>('/api/overlays/sources')
+    const overlaySourcesP = fetchJson<{ sources: OverlaySourceMeta[]; hdImagery?: { sources: string[]; maxDistanceKm: number; tileSources?: Record<string, { maxZoom: number; tileSize?: number }> } }>('/api/overlays/sources')
       .then((data) => ({ sources: Array.isArray(data.sources) ? data.sources : [], hdImagery: data.hdImagery }))
       .catch(() => ({ sources: [] as OverlaySourceMeta[], hdImagery: undefined }));
     const initialZoom = pickVectorZoom(m, this.camera.desired.distance, this.store.get('exaggeration'));
