@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { handleOverlayApi } from './server/overlay-proxy.mjs';
+import { handleDetailApi } from './server/detail-proxy.mjs';
 
 const ROOT = import.meta.dirname;
 
@@ -53,8 +54,10 @@ function pluginIndexApi(pluginsDir: string): Plugin {
 function overlayProxyApi(): Plugin {
   const handler = (req: any, res: any, next: any) => {
     const url = req.url || '/';
-    if (!url.startsWith('/api/overlay')) return next();
-    handleOverlayApi(req, res, new URL(url, 'http://localhost'), ROOT).catch((err: Error) => {
+    const isDetail = url.startsWith('/api/detail');
+    if (!url.startsWith('/api/overlay') && !url.startsWith('/api/imagery-hd') && !isDetail) return next();
+    const handler = isDetail ? handleDetailApi : handleOverlayApi;
+    handler(req, res, new URL(url, 'http://localhost'), ROOT).catch((err: Error) => {
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: err.message }));
     });

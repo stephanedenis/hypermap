@@ -7,6 +7,8 @@ import { TerrainLayer } from '../layers/terrain-layer';
 import { VectorLayer, type RenderEnv } from '../layers/vector-layer';
 import { BasinLayer } from '../layers/basin-layer';
 import { DynamicOverlayLayer, type OverlayRequest, type OverlaySourceMeta } from '../layers/overlay-layer';
+import { HdImageryLayer } from '../layers/hd-imagery-layer';
+import { DetailLayer, type DetailRequest } from '../layers/detail-layer';
 import { Heightfield } from '../sources/heightfield';
 import { fetchBinary, fetchHmpk, fetchImage, fetchJson, pickVectorZoom } from '../sources/dataset';
 import { BasinIndex } from '../sources/basin-index';
@@ -45,6 +47,8 @@ export class HypermapRenderer {
   readonly basins = new BasinLayer();
   readonly builtinOverlay = new BuiltinOverlay();
   readonly overlayLayer = new DynamicOverlayLayer();
+  readonly hdLayer = new HdImageryLayer();
+  readonly detailLayer = new DetailLayer();
   readonly callbacks: RendererCallbacks;
   gl!: WebGL2RenderingContext;
   heightfield!: Heightfield;
@@ -80,6 +84,9 @@ export class HypermapRenderer {
   private overlayCameraSig = '';
   private overlayDirty = true;
   private overlayLastCamChange = 0;
+  private detailCameraSig = '';
+  private detailLastCamChange = 0;
+  private detailCoversView = false;
 
   constructor(canvas: HTMLCanvasElement, overlayCanvas: HTMLCanvasElement, manifest: Manifest, store: Store<AppState>, callbacks: RendererCallbacks = {}) {
     this.canvas = canvas;
@@ -173,9 +180,9 @@ export class HypermapRenderer {
           .then((data) => Array.isArray(data.labels) ? data.labels : [])
           .catch((err) => { console.warn('[HyperMap] noms de rues indisponibles:', err); return []; })
       : Promise.resolve([] as RoadName[]);
-    const overlaySourcesP = fetchJson<{ sources: OverlaySourceMeta[] }>('/api/overlays/sources')
-      .then((data) => Array.isArray(data.sources) ? data.sources : [])
-      .catch(() => [] as OverlaySourceMeta[]);
+    const overlaySourcesP = fetchJson<{ sources: OverlaySourceMeta[]; hdImagery?: { sources: string[]; maxDistanceKm: number } }>('/api/overlays/sources')
+      .then((data) => ({ sources: Array.isArray(data.sources) ? data.sources : [], hdImagery: data.hdImagery }))
+      .catch(() => ({ sources: [] as OverlaySourceMeta[], hdImagery: undefined }));
     const initialZoom = pickVectorZoom(m, this.camera.desired.distance, this.store.get('exaggeration'));
     this.wantedZoom = initialZoom;
     progress('Chargement des données vectorielles…', 0.78);
@@ -184,8 +191,12 @@ export class HypermapRenderer {
     this.activeZoom = info.zoom;
     await basinP;
     this.streetLabels = await streetsP;
-    const overlaySources = await overlaySourcesP;
-    this.overlayLayer.init(gl, { west: this.domain.west, south: this.domain.south, east: this.domain.east, north: this.domain.north }, overlaySources, (message) => this.callbacks.onNotice?.(message, 'error'));
+    const overlayInfo = await overlaySourcesP;
+    const domainDegrees = { west: this.domain.west, south: this.domain.south, east: this.domain.east, north: this.domain.north };
+    const notifyData = (message: string) => this.callbacks.onNotice?.(message, 'error');
+    this.overlayLayer.init(gl, domainDegrees, overlayInfo.sources, notifyData);
+    this.hdLayer.init(gl, domainDegrees, overlayInfo.hdImagery ?? { sources: [], maxDistanceKm: 140 }, notifyData);
+    this.detailLayer.init(gl, { ...domainDegrees, kLon: this.domain.kLon, kLat: this.domain.kLat, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
     this.overlayDirty = true;
 
     this.builtinOverlay.getVectorMeta = () => {
@@ -194,6 +205,7 @@ export class HypermapRenderer {
     };
     this.builtinOverlay.getBasinLabels = () => this.basins.labelsMeta?.labels ?? null;
     this.builtinOverlay.getStreetLabels = () => this.streetLabels;
+    this.builtinOverlay.getDetailLabels = () => this.detailLayer.labels;
     this.overlay.register(this.builtinOverlay as any, 'builtin');
     this.attachInput();
     progress('Prêt.', 1);
@@ -229,6 +241,7 @@ export class HypermapRenderer {
     const pose = this.camera.pose();
     this.ensureImagerySource(state);
     this.updateOverlayRequests(pose, state, now);
+    this.updateDetailRequests(pose, now);
 
     if (this.hoverDirty && this.hoverActive && this.dragMode === 'none') {
       this.hoverDirty = false;
@@ -244,17 +257,27 @@ export class HypermapRenderer {
     this.terrain.update(pose, state.exaggeration);
     const sun = sunDirection(state.sunAzimuth, state.sunElevation);
     const env: RenderEnv = { heightTex: this.terrain.heightTexture, sun, fogColor: FOG_COLOR, fogDensity: FOG_DENSITY, time: this.time };
-    this.terrain.draw(pose, state, sun, FOG_COLOR, FOG_DENSITY, this.time, this.overlayLayer.getBindings());
+    this.terrain.draw(pose, state, sun, FOG_COLOR, FOG_DENSITY, this.time, this.overlayLayer.getBindings(), this.hdLayer.getBinding());
     this.drawCalls++;
     this.basins.drawOutline(pose, state, env);
     this.drawCalls += 1;
     const pack = this.vectors.getPack(this.activeZoom);
+    const detailDrawable = this.detailLayer.drawable;
+    // Le détail dynamique remplace la voirie/rivières statiques seulement s'il couvre tout l'écran ;
+    // sinon (vue rasante, détail partiel), on conserve la voirie statique en dessous.
+    const hideStatic = detailDrawable && this.detailCoversView;
     if (pack) {
-      this.vectors.drawRivers(pack, pose, state, env);
-      this.vectors.drawRoads(pack, pose, state, env);
+      if (!hideStatic) {
+        this.vectors.drawRivers(pack, pose, state, env);
+        this.vectors.drawRoads(pack, pose, state, env);
+      }
+    }
+    this.detailLayer.draw(pose, state, env);
+    if (pack) {
       this.vectors.drawBoundaries(pack, pose, state, env);
       this.drawCalls += 6;
     }
+    if (detailDrawable) this.drawCalls += 1;
 
     this.builtinOverlay.probe = this.probe;
     this.builtinOverlay.probeScreen = this.probeScreen;
@@ -432,24 +455,88 @@ export class HypermapRenderer {
   }
 
   private updateOverlayRequests(pose: ReturnType<Camera['pose']>, state: Readonly<AppState>, now: number): void {
-    if (!this.overlayLayer.ready) return;
+    if (!this.overlayLayer.ready && !this.hdLayer.ready) return;
     const enabled = { cadastre: Boolean(state.cadastre), grhq: Boolean(state.grhq), lidar: Boolean(state.lidar) };
-    const sig = `${+enabled.cadastre}|${+enabled.grhq}|${+enabled.lidar}|${state.cadastreOpacity}|${state.grhqOpacity}|${state.lidarOpacity}`;
+    const hdSource = String(state.imagerySource || 'esri');
+    const hdEligible = Boolean(state.imagery && state.hdImagery && this.hdLayer.supports(hdSource));
+    const sig = `${+enabled.cadastre}|${+enabled.grhq}|${+enabled.lidar}|${state.cadastreOpacity}|${state.grhqOpacity}|${state.lidarOpacity}|${+hdEligible}|${hdSource}`;
     const camSig = `${pose.targetX.toFixed(2)},${pose.targetY.toFixed(2)},${pose.distance.toFixed(2)},${pose.yaw.toFixed(1)},${pose.pitch.toFixed(1)}`;
     if (camSig !== this.overlayCameraSig) { this.overlayCameraSig = camSig; this.overlayDirty = true; this.overlayLastCamChange = now; }
     if (sig !== this.overlaySignatures) { this.overlaySignatures = sig; this.overlayDirty = true; }
     if (!this.overlayDirty) return;
     // Laisse la caméra se stabiliser avant de demander de nouvelles images (sauf changement d'activation).
     if (now - this.overlayLastCamChange < 320) return;
-    const anyEnabled = enabled.cadastre || enabled.grhq || enabled.lidar;
-    const visible = anyEnabled ? this.computeVisibleOverlayBBox(pose) : null;
+    const anyOverlay = enabled.cadastre || enabled.grhq || enabled.lidar;
+    const visible = anyOverlay || hdEligible ? this.computeVisibleOverlayBBox(pose) : null;
     const requests: OverlayRequest[] = [
       { id: 'cadastre', enabled: enabled.cadastre, opacity: state.cadastreOpacity, bbox: enabled.cadastre ? this.computeSquareOverlayBBox(pose, 3.6) : null },
       { id: 'grhq', enabled: enabled.grhq, opacity: state.grhqOpacity, bbox: visible },
       { id: 'lidar', enabled: enabled.lidar, opacity: state.lidarOpacity, bbox: enabled.lidar ? this.computeSquareOverlayBBox(pose, 21) : null },
     ];
     this.overlayLayer.update(requests, pose.distance);
-    this.overlayDirty = this.overlayLayer.isLoading();
+    this.hdLayer.update({ sourceId: hdSource, enabled: hdEligible, bbox: visible, distanceKm: pose.distance });
+    this.overlayDirty = this.overlayLayer.isLoading() || this.hdLayer.isLoading();
+  }
+
+  /** Détail vectoriel (rues locales, ruisseaux) : zoom et emprise carrée autour de la cible selon la distance. */
+  private detailRequestFor(pose: ReturnType<Camera['pose']>, visible: [number, number, number, number] | null = null): DetailRequest {
+    const dist = pose.distance;
+    let zoom: number, baseHalf: number;
+    if (dist <= 5.5) { zoom = 14; baseHalf = 3.8; }
+    else if (dist <= 14) { zoom = 13; baseHalf = 9.2; }
+    else if (dist <= 30) { zoom = 12; baseHalf = 19.5; }
+    else return { zoom: null, fetchBBox: null, requiredBBox: null };
+    const d = this.domain;
+    const halfWidthKm = dist * Math.tan(pose.fovY / 2) * pose.aspect * 1.04;
+    const requiredHalf = Math.max(baseHalf * 0.55, halfWidthKm);
+    const fetchHalf = Math.max(baseHalf, requiredHalf * 1.08);
+    const x0 = Math.max(0, pose.targetX - fetchHalf), x1 = Math.min(d.widthKm, pose.targetX + fetchHalf);
+    const y0 = Math.max(0, pose.targetY - fetchHalf), y1 = Math.min(d.heightKm, pose.targetY + fetchHalf);
+    let bx0 = x0, bx1 = x1, by0 = y0, by1 = y1;
+    // Si la vue réelle dépasse ce carré (vue rasante), on élargit l'emprise au rectangle visible.
+    if (visible) {
+      const vx0 = Math.max(0, (visible[0] - d.west) * d.kLon), vx1 = Math.min(d.widthKm, (visible[2] - d.west) * d.kLon);
+      const vy0 = Math.max(0, (visible[1] - d.south) * d.kLat), vy1 = Math.min(d.heightKm, (visible[3] - d.south) * d.kLat);
+      const padX = (vx1 - vx0) * 0.06 + 0.3, padY = (vy1 - vy0) * 0.06 + 0.3;
+      bx0 = Math.max(0, Math.min(bx0, vx0 - padX)); bx1 = Math.min(d.widthKm, Math.max(bx1, vx1 + padX));
+      by0 = Math.max(0, Math.min(by0, vy0 - padY)); by1 = Math.min(d.heightKm, Math.max(by1, vy1 + padY));
+    }
+    const lat = ((d.south + d.north) / 2) * Math.PI / 180;
+    const tileKm = (40075 * Math.cos(lat)) / 2 ** zoom;
+    const tilesX = Math.ceil((bx1 - bx0) / tileKm) + 1, tilesY = Math.ceil((by1 - by0) / tileKm) + 1;
+    if (tilesX * tilesY > 81) return { zoom: null, fetchBBox: null, requiredBBox: null };
+    return {
+      zoom,
+      requiredBBox: [d.west + x0 / d.kLon, d.south + y0 / d.kLat, d.west + x1 / d.kLon, d.south + y1 / d.kLat],
+      fetchBBox: [d.west + bx0 / d.kLon, d.south + by0 / d.kLat, d.west + bx1 / d.kLon, d.south + by1 / d.kLat],
+    };
+  }
+
+  private updateDetailRequests(pose: ReturnType<Camera['pose']>, now: number): void {
+    const camSig = `${pose.targetX.toFixed(3)},${pose.targetY.toFixed(3)},${pose.distance.toFixed(3)}`;
+    if (camSig !== this.detailCameraSig) { this.detailCameraSig = camSig; this.detailLastCamChange = now; }
+    if (now - this.detailLastCamChange < 300) return;
+    this.detailLayer.update(this.detailRequestFor(pose));
+    if (this.detailLayer.drawable) {
+      const visible = this.computeVisibleOverlayBBox(pose);
+      // Si la vue dépasse le carré de détail, on tente une emprise élargie ; si c'est impossible
+      // (trop de tuiles), le détail reste partiel et la voirie statique est conservée en dessous.
+      if (visible && !this.detailLayer.covers(visible)) {
+        const enlarged = this.detailRequestFor(pose, visible);
+        if (enlarged.zoom != null) this.detailLayer.update(enlarged);
+      }
+      this.detailCoversView = this.detailLayer.covers(visible);
+    } else {
+      this.detailCoversView = false;
+    }
+  }
+
+  detailStatus(): ReturnType<DetailLayer['status']> {
+    return this.detailLayer.status();
+  }
+
+  hdStatus(): ReturnType<HdImageryLayer['status']> {
+    return this.hdLayer.status();
   }
 
   overlayStatus(): Record<string, { active: boolean; loading: boolean; error: string | null; rect: [number, number, number, number] | null }> {
@@ -674,6 +761,8 @@ export class HypermapRenderer {
     this.disposed = true;
     this.stop();
     this.overlayLayer.dispose();
+    this.hdLayer.dispose();
+    this.detailLayer.dispose();
     this.terrain.dispose();
     this.vectors.dispose();
     this.basins.dispose();

@@ -19,13 +19,19 @@ nécessaire pour utiliser l'application.
 - **Lecture altimétrique** : teinte hypsométrique 0–2 000 m, courbes de niveau 100 m / 500 m, ombrage solaire réglable,
   sonde d'altitude au survol (coordonnées, altitude, bassin versant).
 - **Eau** : lacs, fleuve Saint-Laurent, rivières et océan sont peints par un masque 8192×4096 (86 378 polygones z11)
-  appliqué dans le shader du terrain : surfaces parfaitement planes, pas d'artefacts de tuiles.
+  appliqué dans le shader du terrain : surfaces parfaitement planes, pas d'artefacts de tuiles. À zoom rapproché (≤ 30 km),
+  des **plans d’eau et ruisseaux détaillés** (tuiles z12–z14) remplacent visuellement le masque régional ; les couches
+  officielles **GRHQ** et **LiDAR** (peintes dans le shader) ont priorité et masquent le détail OSM pour éviter tout mélange
+  de sources.
 - **Imagerie satellite multi-sources** : cinq mosaïques locales 8192×4096 commutables à chaud — Esri World Imagery,
   Sentinel-2 cloudless 2025 et 2020 (EOX), NASA GIBS MODIS Terra (2024-09-15) et USGS NAIP + repli Esri. Le sélecteur
-  « Source d’imagerie » se trouve dans le groupe *Altimétrie* ; le changement est immédiat et sans réseau.
-- **Couches optionnelles Données Québec** : Cadastre du Québec (lots rénovés, zoom maximal), GRHQ (hydrographie
-  détaillée) et lits d’écoulement potentiels issus du LiDAR (MRNF), chargés à la demande par un proxy local avec cache
-  disque, opacité réglable, drapés sur le relief dans le shader du terrain. Désactivées par défaut.
+  « Source d’imagerie » se trouve dans le groupe *Altimétrie* ; le changement est immédiat et sans réseau. À zoom
+  rapproché (≤ 140 km), une **imagerie haute résolution** Esri (export ArcGIS 2048 px) ou Sentinel-2 cloudless (WMS EOX)
+  est superposée à la mosaïque régionale, avec une bascule indépendante « Imagerie haute résolution ».
+- **Couches optionnelles Données Québec** : Cadastre du Québec (lots rénovés, zoom maximal), GRHQ
+  (hydrographie détaillée officielle) et lits d’écoulement potentiels issus du LiDAR (MRNF), chargés à la demande par
+  un proxy local avec cache disque, opacité réglable, drapés sur le relief dans le shader du terrain. Désactivées par
+  défaut ; indépendantes de l’imagerie HD et des autres couches.
 - **Bassins versants** : 160 bassins HydroBASINS niveau 6, teintés sur le terrain et contourés, avec les noms des
   principaux bassins (Fleuve Saint-Laurent, Outaouais, Saguenay, Lac-Saint-Jean, Saint-Maurice, Richelieu,
   Saint-François, Hudson, Connecticut, Penobscot, Kennebec, Miramichi, Ristigouche, Saint-Jean…).
@@ -33,8 +39,10 @@ nécessaire pour utiliser l'application.
   remplissage, plus les frontières internationales et provinciales/États en pointillés.
 - **Repères** : villes et villages adaptés au zoom, sommets nommés avec altitude (corrigée depuis le MNT quand les
   données OSM sont en pieds), **noms de rues progressifs** (23 367 libellés z12 en zone habitée, plus les grands axes
-  des packs z10/z11) placés sans chevauchement, désactivables via l'option « Noms de rues ». Aucun libellé n'est placé
-  sous la barre latérale, les contrôles, la mini-carte ou le HUD.
+  des packs z10/z11, et **rues locales nommées** issues du détail z12–z14 à zoom rapproché) placés sans chevauchement,
+  désactivables via l'option « Noms de rues ». **Les villes et villages ont toujours priorité sur les noms de rues et
+  d’eau** : leur rectangle est réservé en premier, un nom de rue en conflit est omis. Aucun libellé n'est placé sous la
+  barre latérale, les contrôles, la mini-carte ou le HUD.
 - **Navigation façon Google Maps 3D** : clic gauche + glisser pour déplacer la carte, clic droit (ou bouton du milieu)
   + glisser pour pivoter/incliner, molette pour zoomer vers le curseur, double-clic pour voler vers un lieu ; contrôles
   à l'écran **+ / −**, **2D/3D** et **boussole** (retour au nord) ; clavier WASD/flèches et 8 points de vue prédéfinis.
@@ -42,7 +50,8 @@ nécessaire pour utiliser l'application.
   données accepte n'importe quelle boîte géographique, et les plugins peuvent ajouter des couches, contrôles, overlays,
   commandes, sources et points de vue.
 - **Plugins** : architecture inspirée de l'approche « couches + sources + providers » de `gods-eye-view`, adaptée à un
-  moteur local. Six plugins intégrés et trois plugins externes chargés à chaud depuis `plugins/` sans recompilation.
+  moteur local. Six plugins intégrés et trois plugins externes chargés à chaud depuis `plugins/` sans recompilation
+  (28 contrôles, 8 groupes).
 - **Performance** : 60 images/s en 1080p et 1440p sur la Quadro RTX 5000 de la station, 4K avec résolution interne
   adaptative (voir [Performances](#performances)), rendu 2D natif superposé, aucune bibliothèque tierce dans le bundle.
 
@@ -143,6 +152,16 @@ l’imagerie seule, désactiver *Teinte altimétrique* et *Bassins versants*.
 Les cinq fichiers `data/raster/imagery-<id>.jpg` (36 Mo au total) et `imagery.json` décrivent les sources ; le manifeste
 et le pied de page reprennent les attributions.
 
+**Imagerie haute résolution à la demande.** Dès que la caméra est à ≤ 140 km et que « Imagerie haute résolution » est
+activée, le proxy local demande une image d’emprise visible (2048 px) en EPSG:4326 :
+- **Esri World Imagery** : export ArcGIS (`World_Imagery/MapServer/export`, `bboxSR=imageSR=4326`) ;
+- **Sentinel-2 cloudless 2020 / 2025** : WMS EOX (`tiles.maps.eox.at/wms`, `srs=EPSG:4326`, 10 m) ;
+- **NASA GIBS** et **USGS NAIP** n’ont pas d’export haute résolution : ils utilisent la mosaïque régionale 8192×4096.
+
+Ces images sont mises en cache dans `data/cache/overlays/hd-<source>/`. La bascule « Imagerie haute résolution » du
+groupe *Altimétrie* est indépendante de la source, du cadastre et des couches hydrographiques : on peut comparer
+l’imagerie régionale et le détail HD, ou désactiver le HD tout en gardant le cadastre affiché.
+
 ![Sentinel-2 cloudless 2025 sans teinte hypsométrique](docs/screenshots/imagerie-sentinel2.jpg)
 
 ### Couches optionnelles Données Québec
@@ -155,9 +174,26 @@ premier affichage de chaque zone ; les affichages suivants sont servis par le ca
 
 | Couche | Service source | Échelle d’affichage | Remarques |
 |---|---|---|---|
-| **Cadastre du Québec (lots)** | ArcGIS REST `Cadastre_allege/MapServer/export` (lots rénovés) | **Zoom maximal : distance caméra ≤ 7,5 km** (le service exige une échelle ≤ 1:30 000) | Emprise carrée de ±3,6 km autour de la cible, image 2048 px ; limites de lots noires sur fond transparent |
+| **Cadastre du Québec (lots)** | ArcGIS REST `Cadastre_allege/MapServer/export` (lots rénovés, limites en cyan clair) | **Zoom maximal : distance caméra ≤ 7,5 km** (le service exige une échelle ≤ 1:30 000) | Emprise carrée de ±3,6 km autour de la cible, export **2048 px** en EPSG:4326 ; limites de lots recolorées en cyan clair à l’affichage (le service ne renvoie que des contours, remplissage transparent) pour rester lisibles sur l’orthophoto ; opacité par défaut 70 %, dessinées au-dessus de l’imagerie HD |
 | **GRHQ — hydrographie détaillée** | WMS détaillé `GRHQ_WMS` (20 couches : surfaces, cours d’eau permanents/intermittents, rives, sens d’écoulement, jonctions) | Distance caméra ≤ 450 km | Emprise visible + 18 %, image jusqu’à 2048 px ; style WMS officiel (surfaces bleu clair, rives vertes, toponymes) |
 | **Lits d’écoulement potentiels LiDAR** | WMS `geoegl.msp.gouv.qc.ca` — couche `hydrolidar_lits` (MRNF) | **Zoom rapproché : distance caméra ≤ 32 km** (le WMS ne rend rien au-delà de ~60 km d’emprise) | Emprise carrée de ±21 km autour de la cible ; couverture partielle (secteurs acquis par LiDAR aérien ; réseau fin bleu) |
+
+**Détail vectoriel, cohérence et alignement.** Pour corriger deux limites du jeu régional (masque d’eau 8192×4096
+grossier à 170 m/px, voirie z11 limitée aux grands axes), l’application charge à la demande des tuiles OpenMapTiles
+z12–z14 autour de la cible via `/api/detail?z=…&bbox=…` :
+- distance ≤ 5,5 km : **z14** (rues mineures/résidentielles, ruisseaux, plans d’eau fins, noms de rues et d’eau) ;
+- ≤ 14 km : **z13** ; ≤ 30 km : **z12** (emprise carrée élargie si la vue est rasante, plafonnée à 81 tuiles ; au-delà,
+  la voirie/rivières régionales z11 restent affichées) ;
+- les **polygones d’eau** z12–z14 sont triangulés (earcut) et drapés sur le relief, les ruisseaux et rivières sont des
+  rubans GPU : ils s’alignent sur l’imagerie HD et remplacent visuellement le masque d’eau régional au zoom rapproché ;
+- quand **GRHQ** ou **LiDAR** (couches officielles, peintes dans le shader du terrain avant ce détail) sont actifs, les
+  polygones d’eau et ruisseaux OSM détaillés sont **masqués** pour ne jamais superposer deux jeux hydrographiques
+  divergents : la GRHQ officielle, alignée avec le cadastre du Québec, fait alors référence ;
+- toutes les images (cadastre, GRHQ, LiDAR, imagerie HD) sont demandées en **EPSG:4326** (ArcGIS `imageSR=4326`, WMS
+  1.1.1 `srs=EPSG:4326`) puis échantillonnées dans le même repère équirectangulaire que le terrain et l’imagerie, sans
+  décalage de reprojection ; les couches Données Québec sont dessinées au-dessus de l’imagerie HD, et le cadastre reste
+  visible par-dessus l’imagerie HD (contrôlé par un test de pixels e2e) ;
+- les villes et villages sont toujours placés avant les noms de rues et d’eau, qui ne prennent que l’espace libre.
 
 L’image est drapée sur le terrain par le shader (rectangles UV, échantillonnage RGBA, mipmaps) : elle suit le relief,
 l’exagération, l’eau et l’imagerie, sans géométrie supplémentaire. Les couches restent optionnelles et n’ont aucun coût
@@ -190,17 +226,19 @@ tant qu’elles sont désactivées.
 │   ├─ TerrainLayer   MNT R16F + normales RG8 + imageries multi-sources + bassins     │
 │   │                 + masque d'eau + 3 overlays WMS/ArcGIS ; quadtree LOD 48×48    │
 │   ├─ DynamicOverlayLayer  images Cadastre/GRHQ/LiDAR via /api/overlay, cache local │
+│   ├─ HdImageryLayer      imagerie HD Esri/EOX via /api/imagery-hd (≤ 140 km)       │
+│   ├─ DetailLayer         rues locales/ruisseaux/plans d'eau z12–z14 via /api/detail│
 │   ├─ VectorLayer    rivières / routes / frontières en rubans GPU par zoom          │
 │   ├─ BasinLayer     contours des bassins densifiés                                 │
 │   └─ OverlayManager canvas 2D : BuiltinOverlay + overlays des plugins               │
 │  Sources (src/sources) : manifeste, HMPK, Heightfield CPU (sonde + raycast), bassins│
 └────────────────────────────────────────────────────────────────────────────────────┘
-        │ /data/*.json, *.f16, *.bin, *.hmpk, *.png, *.jpg   │ /api/plugins, /api/overlay/*
+        │ /data/*.json, *.f16, *.bin, *.hmpk, *.png, *.jpg   │ /api/plugins, /api/overlay*, /api/detail
         ▼                                                    ▼
-   data/ (généré par scripts/)                     plugins/*/ + proxy WMS/ArcGIS (cache disque)
+   data/ (généré par scripts/)              plugins/*/ + proxies WMS/ArcGIS/tuiles (cache disque)
         ▲
         │ scripts/build-data.mjs orchestre Python + Node
-   sources ouvertes : Terrarium, Esri World Imagery, OpenFreeMap/OpenMapTiles/OSM, HydroBASINS
+   sources ouvertes : Terrarium, Esri World Imagery, EOX, NASA GIBS, USGS, OpenFreeMap/OpenMapTiles/OSM, HydroBASINS
 ```
 
 ### Rendu du terrain
@@ -357,19 +395,21 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 28 tests unitaires Vitest
+npm test             # 29 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 36 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 41 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 9 plugins, des 23 367 noms de rues et des 5 sources
-d’imagerie, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement, clic droit =
-orbite, zoom vers le curseur, apparition sans chevauchement des noms de villes et de rues, option « Noms de rues »
-désactivable, préréglage Gaspésie avec bascule z11, boussole, boutons + / −, bascule 2D/3D, clavier, contrôles des
-plugins, exagération 60×, export PNG téléchargé, API et affichage effectif des trois couches Données Québec (Cadastre,
-LiDAR, GRHQ), résolution adaptative en 4K et absence d’erreurs console.
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 9 plugins (28 contrôles), des 23 367 noms de rues et des
+5 sources d’imagerie, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
+clic droit = orbite, zoom vers le curseur, apparition sans chevauchement des noms de villes et de rues, **priorité des
+villes/villages sur les noms de rues**, option « Noms de rues » désactivable, préréglage Gaspésie avec bascule z11,
+boussole, boutons + / −, bascule 2D/3D, clavier, contrôles des plugins, exagération 60×, export PNG téléchargé, API et
+affichage effectif des trois couches Données Québec (Cadastre, LiDAR, GRHQ), **imagerie haute résolution active et
+découplée**, **test de pixels prouvant que le cadastre est dessiné au-dessus de l’imagerie HD**, **détail z14 (rues,
+ruisseaux, plans d’eau, libellés)**, résolution adaptative en 4K et absence d’erreurs console.
 
 ## Limites et choix assumés
 
@@ -398,8 +438,17 @@ LiDAR, GRHQ), résolution adaptative en 4K et absence d’erreurs console.
 - **Couches Données Québec optionnelles** : elles dépendent des services WMS/ArcGIS en ligne du gouvernement du Québec
   (disponibilité, latence et style non contrôlés) ; le proxy local met les images en cache mais le premier affichage
   d’une zone nécessite Internet. Le Cadastre n’est rendu par le service qu’au zoom maximal (≤ 7,5 km) et limité à
-  ±3,6 km autour de la cible ; les lits LiDAR ne sont disponibles que dans les secteurs acquis et à ≤ 32 km ; la GRHQ
+  ±3,6 km autour de la cible ; ses limites cyan (opacité 70 % par défaut) restent denses dans les quartiers à petits lots et
+  l’opacité est réglable ; les lits LiDAR ne sont disponibles que dans les secteurs acquis et à ≤ 32 km ; la GRHQ
   est disponible jusqu’à 450 km. Ces couches sont désactivées par défaut et n’ont aucun coût lorsqu’elles sont masquées.
+- **Détail vectoriel et sources hydrographiques** : le détail z12–z14 (rues locales, ruisseaux, plans d’eau, libellés)
+  provient d’OpenMapTiles/OSM, téléchargé à la demande et mis en cache localement ; la première vue d’une zone nécessite
+  Internet. Il peut différer de quelques mètres des données officielles : pour une hydrographie et un cadastre cohérents,
+  activer **GRHQ** (hydrographie officielle) qui masque automatiquement le détail OSM de l’eau. Le masque d’eau régional
+  8192×4096 reste approximatif au-delà de 30 km ; les polygones d’eau détaillés ne couvrent que l’emprise de détail
+  autour de la cible. L’imagerie HD n’est disponible que pour Esri et Sentinel-2 cloudless (pas GIBS ni USGS), à ≤ 140 km
+  et en 2048 px ; elle est mise en cache mais nécessite Internet au premier affichage. L’imagerie HD et le cadastre
+  peuvent présenter de légers écarts de géoréférencement propres aux sources (orthophotos Esri vs cadastre officiel).
   Le MNT Terrarium, les vecteurs OSM/OpenMapTiles, EOX, NASA, USGS, Esri et HydroBASINS ont leurs licences propres.
 - **Premier build réseau** : `npm run data:build` télécharge plusieurs centaines de Mo de tuiles sources. Les données
   générées ne sont pas committées.
@@ -419,7 +468,7 @@ src/            application TypeScript (WebGL2, plugins, UI)
 plugins/        plugins externes chargés à chaud
 config/         emprise, préréglages, palette et noms des bassins
 scripts/        pipeline de données, tests e2e, benchmark, captures
-server/         serveur local de production + overlay-proxy.mjs (proxy WMS/ArcGIS avec cache)
+server/         serveur local de production + overlay-proxy.mjs (WMS/ArcGIS + HD) et detail-proxy.mjs (tuiles z12–z14)
 tests/          tests unitaires Vitest
 docs/           captures d'écran
 AGENTS.md       instructions agents / mémoire du workspace DSH

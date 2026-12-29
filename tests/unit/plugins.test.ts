@@ -47,7 +47,8 @@ describe('PluginHost — plugins intégrés', () => {
     for (const p of builtinPlugins()) host.register(p, 'builtin');
     expect(host.infos.map((i) => i.id)).toEqual(['altimetry', 'hydrography', 'roads', 'places', 'navigation', 'quebec-data']);
     expect(host.infos.every((i) => i.status === 'loaded')).toBe(true);
-    expect(host.controls.length).toBeGreaterThanOrEqual(20);
+    expect(host.controls.length).toBeGreaterThanOrEqual(21);
+    expect(host.controls.some((c) => c.pluginId === 'altimetry' && c.id === 'hdImagery')).toBe(true);
     expect(host.controls.some((c) => c.pluginId === 'altimetry' && c.id === 'imagerySource')).toBe(true);
     expect(host.controls.filter((c) => c.pluginId === 'quebec-data').map((c) => c.id)).toEqual(['cadastre', 'cadastreOpacity', 'grhq', 'grhqOpacity', 'lidar', 'lidarOpacity', 'quebecNote']);
     expect(host.controls.some((c) => c.pluginId === 'altimetry' && c.id === 'contours')).toBe(true);
@@ -71,6 +72,11 @@ describe('PluginHost — plugins intégrés', () => {
     expect([store.get('cadastre'), store.get('grhq'), store.get('lidar')]).toEqual([true, true, true]);
     host.controls.find((c) => c.id === 'grhqOpacity')!.set?.(0.5);
     expect(store.get('grhqOpacity')).toBe(0.5);
+    // Imagerie haute résolution découplée de la mosaïque régionale
+    expect(store.get('hdImagery')).toBe(true);
+    host.controls.find((c) => c.id === 'hdImagery')!.set?.(false);
+    expect(store.get('hdImagery')).toBe(false);
+    expect(store.get('imagery')).toBe(true);
     // Commande de navigation
     await host.run('view:top');
     expect(renderer.calls.topView).toBe(1);

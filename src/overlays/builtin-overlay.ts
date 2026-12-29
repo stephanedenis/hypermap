@@ -1,5 +1,6 @@
 import type { OverlayFrame } from '../plugin-api';
 import type { BasinLabel, Place, ProbeInfo, RoadName, VectorPackMeta } from '../types';
+import type { DetailLabel } from '../layers/detail-layer';
 import { formatNumberFr } from '../core/math';
 
 interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -22,6 +23,7 @@ export class BuiltinOverlay {
   getVectorMeta: () => { meta: VectorPackMeta; zoom: number } | null = () => null;
   getBasinLabels: () => BasinLabel[] | null = () => null;
   getStreetLabels: () => RoadName[] = () => [];
+  getDetailLabels: () => DetailLabel[] = () => [];
   /** Statistiques exposées pour les tests e2e et le débogage. */
   cityLabelsPlaced = 0;
   roadLabelsPlaced = 0;
@@ -156,53 +158,74 @@ export class BuiltinOverlay {
       }
     }
 
-    // --- Noms de routes et de rues : progressifs selon le zoom, placés seulement sans chevauchement.
+    // --- Noms de routes, de rues et d'eau : placés APRÈS les villes, sommets et bassins.
+    //     Les villes/villages ont toujours priorité : leur rectangle est déjà réservé, un nom de rue en conflit est omis.
     this.roadLabelsPlaced = 0;
     this.roadLabelsSample = [];
     if (state.roadNames && vec && z >= 10) {
+      type Candidate = { name: string; lon: number; lat: number; cls: string; kind?: 'road' | 'water' };
       const dist = frame.pose.distance;
+      const detailLabels = this.getDetailLabels();
+      const useDetail = detailLabels.length > 0;
       const tierOf = (cls: string): number => (cls === 'secondary' ? 1 : cls === 'tertiary' ? 2 : 0);
       // z10 : grands axes seulement. z11 : secondaires puis tertiaires en se rapprochant.
       const maxTier = z <= 10 ? 0 : dist > 135 ? 0 : dist > 70 ? 1 : 2;
-      const limit = z <= 10 ? 12 : maxTier === 0 ? 16 : maxTier === 1 ? 24 : 32;
-      const candidates: RoadName[] = [];
+      const limit = useDetail ? 38 : z <= 10 ? 12 : maxTier === 0 ? 16 : maxTier === 1 ? 24 : 32;
+      const candidates: Candidate[] = [];
       for (const r of vec.meta.roadLabels ?? []) if (tierOf(r.cls) <= maxTier) candidates.push(r);
-      if (z >= 11) {
+      if (useDetail) {
+        // Détail local (z12–z14) : rues mineures/résidentielles, tertiaires, secondaires + noms de rivières/lacs.
+        for (const r of detailLabels) candidates.push({ name: r.name, lon: r.lon, lat: r.lat, cls: r.cls, kind: r.kind });
+      } else if (z >= 11) {
         for (const r of this.getStreetLabels()) if (tierOf(r.cls) <= maxTier) candidates.push(r);
       }
-      // À zoom rapproché, on privilégie les rues locales (tertiaires/secondaires) puis les grands axes,
-      // comme Google Maps : les autoroutes sont déjà bien visibles en orange.
-      const PRIORITY: Record<string, number> = { tertiary: 0, secondary: 1, primary: 2, trunk: 3, motorway: 4 };
-      candidates.sort((a, b) => (PRIORITY[a.cls] ?? 5) - (PRIORITY[b.cls] ?? 5));
+      const isLocal = (cls: string) => cls === 'minor' || cls === 'residential' || cls === 'unclassified' || cls === 'living_street' || cls === 'service';
+      const priority = (c: Candidate): number => {
+        if (c.kind === 'water') return useDetail ? 4 : 9;
+        if (!useDetail) return ({ tertiary: 0, secondary: 1, primary: 2, trunk: 3, motorway: 4 } as Record<string, number>)[c.cls] ?? 5;
+        // En vue rapprochée, les rues locales passent avant les autoroutes (déjà bien visibles en orange).
+        if (c.cls === 'tertiary') return 0;
+        if (c.cls === 'secondary') return 1;
+        if (isLocal(c.cls)) return 2;
+        if (c.cls === 'primary') return 3;
+        if (c.cls === 'trunk') return 5;
+        if (c.cls === 'motorway') return 6;
+        return 7;
+      };
+      candidates.sort((a, b) => priority(a) - priority(b));
       const cam = frame.camera.get();
       const reachKm = frame.pose.distance * 2.4 + 25;
       const leftBound = w > 900 ? 358 : 24, rightBound = w - 84, topBound = 78, bottomBound = h - 64;
       const nameCount = new Map<string, number>();
+      let waterPlaced = 0;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
       for (const r of candidates) {
         if (this.roadLabelsPlaced >= limit) break;
-        const tier = tierOf(r.cls);
-        // Pré-filtre rapide autour de la cible : inutile de projeter les 23 000 libellés de rues.
+        const isWater = r.kind === 'water';
+        if (isWater && waterPlaced >= 5) continue;
+        const tier = isWater ? 2 : tierOf(r.cls);
+        // Pré-filtre rapide autour de la cible : inutile de projeter tous les libellés.
         const dx = (r.lon - cam.lon) * frame.domain.kLon, dy = (r.lat - cam.lat) * frame.domain.kLat;
         if (Math.abs(dx) > reachKm || Math.abs(dy) > reachKm) continue;
         const seen = nameCount.get(r.name) ?? 0;
         if (seen >= 1) continue;
         const pr = frame.project(r.lon, r.lat, 0);
         if (!pr.visible || pr.x < leftBound || pr.x > rightBound || pr.y < topBound || pr.y > bottomBound) continue;
-        const size = tier === 0 ? 10.2 : tier === 2 ? 9.6 : 10;
-        ctx.font = `${tier === 0 ? 650 : 600} ${size}px ${FONT_STACK}`;
+        const size = isWater ? 9.8 : tier === 0 ? 10.2 : tier === 2 ? 9.6 : 10;
+        ctx.font = isWater ? `italic 600 ${size}px ${FONT_STACK}` : `${tier === 0 ? 650 : 600} ${size}px ${FONT_STACK}`;
         const tw = ctx.measureText(r.name).width;
         if (tw > 190) continue;
         if (!reserve(pr.x, pr.y, tw + 4, size + 1, 'center')) continue;
         ctx.lineWidth = 2.9;
         ctx.strokeStyle = 'rgba(8, 14, 20, 0.82)';
         ctx.strokeText(r.name, pr.x - tw / 2, pr.y);
-        ctx.fillStyle = tier === 0 ? '#ffd7a3' : tier === 1 ? '#e3f0f9' : '#f4f8fb';
+        ctx.fillStyle = isWater ? '#c9ecff' : tier === 0 ? '#ffd7a3' : tier === 1 ? '#e3f0f9' : '#f4f8fb';
         ctx.fillText(r.name, pr.x - tw / 2, pr.y);
         nameCount.set(r.name, seen + 1);
         this.roadLabelsPlaced++;
+        if (isWater) waterPlaced++;
         if (this.roadLabelsSample.length < 8) this.roadLabelsSample.push(r.name);
       }
       ctx.textAlign = 'left';

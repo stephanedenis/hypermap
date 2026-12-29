@@ -76,7 +76,7 @@ try {
   check('MNT 8192×4096 + eau + bassins + rues chargés', boot.dem[0] === 8192 && boot.dem[1] === 4096 && boot.water && boot.basins && boot.streets > 1000 && boot.streetLabels === boot.streets, `${boot.streets} noms de rues`);
   check('Exagération par défaut = 6×', boot.exag === 6 && boot.exagLabel.includes('6'), `valeur ${boot.exag}, affichage ${boot.exagLabel}`);
   check('9 plugins chargés (6 intégrés + 3 externes)', boot.plugins.length === 9 && boot.plugins.every((p) => p.endsWith(':loaded')), boot.plugins.join(', '));
-  check('Contrôles générés par les plugins', boot.groups.length === 8 && boot.controls >= 27, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
+  check('Contrôles générés par les plugins', boot.groups.length === 8 && boot.controls >= 28, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Imagerie multi-sources (5) + couches optionnelles déclarées', boot.imagerySources.length === 5 && ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs'].every((id) => boot.imagerySources.includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar', `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')}`);
   check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap'), boot.overlays.join(', '));
   check('Scène rendue (patches + triangles)', boot.patches > 50 && /M triangles/.test(boot.hud), boot.hud);
@@ -214,6 +214,44 @@ try {
   await page.locator('[data-control="quebec-data/cadastre"] .ctrl-toggle').click();
   const cad = await waitOverlay('cadastre', 45000);
   check('Cadastre du Québec actif à zoom maximal', cad.state === true && cad.st.active && cad.gl === 0, cad.st.error ? `erreur : ${cad.st.error}` : `distance ${cad.camera.toFixed(1)} km, texture ${cad.st.rect ? 'chargée' : 'absente'}`);
+  // Imagerie haute résolution + détail vectoriel z14 (même vue rapprochée)
+  await page.waitForFunction(() => { const h = window.hypermap.renderer.hdStatus(); return h.active || h.error; }, null, { timeout: 60000 }).catch(() => {});
+  const hd = await page.evaluate(() => { const hm = window.hypermap; return { ...hm.renderer.hdStatus(), gl: hm.renderer.gl.getError() }; });
+  check('Imagerie haute résolution (Esri export) active à zoom rapproché', hd.active && hd.sourceId === 'esri' && hd.gl === 0, hd.error ? `erreur : ${hd.error}` : `source ${hd.sourceId}, emprise HD ${hd.rect ? 'chargée' : 'absente'}`);
+  // Non-régression : le cadastre doit réellement se dessiner AU-DESSUS de l'imagerie HD (bug de shader corrigé).
+  // Comparaison d'une grille de luminance 32×20 avec/sans le cadastre (le tracé clair modifie les cellules).
+  const sampleGrid = () => page.evaluate(() => {
+    const c = document.getElementById('gl'); const o = document.createElement('canvas'); o.width = 320; o.height = 200;
+    const ctx = o.getContext('2d'); ctx.drawImage(c, 0, 0, 320, 200); const d = ctx.getImageData(0, 0, 320, 200).data; const grid = [];
+    for (let by = 0; by < 20; by++) for (let bx = 0; bx < 32; bx++) {
+      let sum = 0, n = 0;
+      for (let y = by * 10; y < by * 10 + 10; y++) for (let x = bx * 10; x < bx * 10 + 10; x++) { const i = (y * 320 + x) * 4; sum += d[i] + d[i + 1] + d[i + 2]; n++; }
+      grid.push(sum / (n * 3));
+    }
+    return grid;
+  });
+  const cadGridOn = await sampleGrid();
+  const cadOpacitySaved = await page.evaluate(() => window.hypermap.store.get('cadastreOpacity'));
+  await page.evaluate(() => { window.hypermap.store.set('cadastreOpacity', 0); });
+  await page.waitForTimeout(450);
+  const cadGridOff = await sampleGrid();
+  await page.evaluate((v) => { window.hypermap.store.set('cadastreOpacity', v); }, cadOpacitySaved);
+  await page.waitForTimeout(450);
+  let cadChanged = 0, cadAbs = 0;
+  for (let i = 0; i < cadGridOn.length; i++) { const diff = Math.abs(cadGridOn[i] - cadGridOff[i]); cadAbs += diff; if (diff > 2) cadChanged++; }
+  const cadMeanAbs = cadAbs / cadGridOn.length;
+  check('Cadastre visible au-dessus de l’imagerie HD (contrôle pixels)', cadChanged >= 100 && cadMeanAbs > 1.5, `${cadChanged}/${cadGridOn.length} cellules modifiées, écart moyen ${cadMeanAbs.toFixed(2)}`);
+  // Découplage : désactiver l'imagerie HD ne touche pas au cadastre actif.
+  await page.locator('[data-control="altimetry/hdImagery"] .ctrl-toggle').click();
+  await page.waitForFunction(() => window.hypermap.renderer.hdStatus().active === false, null, { timeout: 6000 }).catch(() => {});
+  const hdOffCheck = await page.evaluate(() => { const hm = window.hypermap; return { hd: hm.renderer.hdStatus().active, cad: hm.renderer.overlayStatus().cadastre.active, state: hm.store.get('hdImagery') }; });
+  await page.locator('[data-control="altimetry/hdImagery"] .ctrl-toggle').click();
+  await page.waitForFunction(() => window.hypermap.renderer.hdStatus().active === true, null, { timeout: 20000 }).catch(() => {});
+  const hdBack = await page.evaluate(() => window.hypermap.renderer.hdStatus().active);
+  check('Imagerie HD découplée (désactivable sans perdre le cadastre)', hdOffCheck.state === false && hdOffCheck.hd === false && hdOffCheck.cad === true && hdBack === true, `HD hors : ${hdOffCheck.hd}, cadastre actif : ${hdOffCheck.cad}, HD rétablie : ${hdBack}`);
+  await page.waitForFunction(() => { const d = window.hypermap.renderer.detailStatus(); return (d.active && d.zoom === 14) || d.error; }, null, { timeout: 60000 }).catch(() => {});
+  const det = await page.evaluate(() => { const hm = window.hypermap; return { ...hm.renderer.detailStatus(), gl: hm.renderer.gl.getError() }; });
+  check('Rues locales, ruisseaux, plans d’eau et libellés détaillés actifs (z14)', det.active && det.zoom === 14 && det.roadLines > 500 && det.waterPolygons > 20 && det.labels > 50 && det.gl === 0, det.error ? `erreur : ${det.error}` : `${det.roadLines} rues, ${det.waterwayLines} cours d’eau, ${det.waterPolygons} plans d’eau, ${det.labels} libellés`);
   // LiDAR : secteur couvert du Lac-Saint-Jean, zoom rapproché
   await page.goto(`${BASE}/?lon=-71.65&lat=48.42&dist=20&yaw=15&pitch=48&exag=8&immediate=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
@@ -221,6 +259,18 @@ try {
   await page.locator('[data-control="quebec-data/lidar"] .ctrl-toggle').click();
   const lid = await waitOverlay('lidar', 60000);
   check('Lits d’écoulement potentiels LiDAR actifs (secteur couvert)', lid.state === true && lid.st.active && lid.gl === 0, lid.st.error ? `erreur : ${lid.st.error}` : `distance ${lid.camera.toFixed(1)} km, texture ${lid.st.rect ? 'chargée' : 'absente'}`);
+  // Détail z12 + priorité des villes/villages sur les noms de rues (Québec, 16 km)
+  await page.goto(`${BASE}/?lon=-71.26&lat=46.82&dist=16&yaw=0&pitch=50&exag=8&immediate=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
+  await page.waitForFunction(() => { const d = window.hypermap.renderer.detailStatus(); return (d.active && d.zoom === 12 && d.labels > 0) || d.error; }, null, { timeout: 60000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  const labOn = await page.evaluate(() => { const hm = window.hypermap; const o = hm.renderer.builtinOverlay; return { cities: o.cityLabelsPlaced, roads: o.roadLabelsPlaced, detail: hm.renderer.detailStatus(), gl: hm.renderer.gl.getError() }; });
+  await page.locator('[data-control="places/roadNames"] .ctrl-toggle').click();
+  await page.waitForTimeout(450);
+  const labOff = await page.evaluate(() => { const o = window.hypermap.renderer.builtinOverlay; return { cities: o.cityLabelsPlaced, roads: o.roadLabelsPlaced }; });
+  await page.locator('[data-control="places/roadNames"] .ctrl-toggle').click();
+  await page.waitForTimeout(450);
+  check('Priorité des villes/villages sur les rues (détail z12 actif)', labOn.detail.active && labOn.detail.zoom === 12 && labOn.cities > 0 && labOn.roads > 0 && labOff.cities === labOn.cities && labOff.roads === 0 && labOn.gl === 0, `${labOn.cities} ville(s) avec rues actives : ${labOn.roads} rue(s) ; rues coupées : ${labOff.roads} rue(s), ${labOff.cities} ville(s) — détail z${labOn.detail.zoom}, ${labOn.detail.roadLines} rues, ${labOn.detail.waterwayLines} cours d’eau`);
   // GRHQ : Gaspésie, échelle régionale
   await page.goto(`${BASE}/?view=gaspesie&exag=20`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });

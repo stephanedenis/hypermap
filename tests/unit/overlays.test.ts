@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OVERLAY_SOURCES, overlaySourcesPublic, parseBBox, imageSizeFor, buildUpstreamUrl } from '../../server/overlay-proxy.mjs';
+import { OVERLAY_SOURCES, overlaySourcesPublic, parseBBox, imageSizeFor, buildUpstreamUrl, HD_IMAGERY_SOURCES, hdImageryPublic, buildHdImageryUrl } from '../../server/overlay-proxy.mjs';
 
 describe('Proxy des couches optionnelles Données Québec', () => {
   it('expose les trois sources (Cadastre, GRHQ, LiDAR) avec attribution', () => {
@@ -54,5 +54,26 @@ describe('Proxy des couches optionnelles Données Québec', () => {
     const lid = new URL(buildUpstreamUrl(OVERLAY_SOURCES.lidar, bbox, 1500, 1500));
     expect(lid.searchParams.get('layers')).toBe('hydrolidar_lits');
     expect(lid.searchParams.get('srs')).toBe('EPSG:4326');
+  });
+
+  it('construit les URL d’imagerie haute résolution (Esri export, WMS EOX)', () => {
+    expect(hdImageryPublic().sources).toEqual(['esri', 's2cloudless-2025', 's2cloudless-2020']);
+    expect(hdImageryPublic().maxDistanceKm).toBeGreaterThan(50);
+    expect(Object.keys(HD_IMAGERY_SOURCES)).toHaveLength(3);
+    const bbox = { west: -73.62, south: 45.49, east: -73.54, north: 45.53 };
+    const esri = new URL(buildHdImageryUrl('esri', bbox, 1600, 900)!);
+    expect(esri.origin + esri.pathname).toContain('/World_Imagery/MapServer/export');
+    expect(esri.searchParams.get('bboxSR')).toBe('4326');
+    expect(esri.searchParams.get('imageSR')).toBe('4326');
+    expect(esri.searchParams.get('size')).toBe('1600,900');
+    expect(esri.searchParams.get('format')).toBe('jpg');
+    const eox = new URL(buildHdImageryUrl('s2cloudless-2025', bbox, 1600, 900)!);
+    expect(eox.origin + eox.pathname).toBe('https://tiles.maps.eox.at/wms');
+    expect(eox.searchParams.get('request')).toBe('GetMap');
+    expect(eox.searchParams.get('layers')).toBe('s2cloudless-2025');
+    expect(eox.searchParams.get('srs')).toBe('EPSG:4326');
+    expect(eox.searchParams.get('format')).toBe('image/jpeg');
+    expect(buildHdImageryUrl('usgs', bbox, 1600, 900)).toBeNull();
+    expect(buildHdImageryUrl('gibs', bbox, 1600, 900)).toBeNull();
   });
 });

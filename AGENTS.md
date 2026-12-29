@@ -37,7 +37,7 @@ Ne jamais committer `data/`, `dist/`, `.venv/`, `node_modules/`.
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 36 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 41 vérifications) |
 | `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut les noms de rues z12) |
 | `npm run data:build -- manifest verify` | Réécrit seulement le manifeste puis vérifie les données |
 | `npm run benchmark` | Mesures FPS/triangles sur plusieurs résolutions et vues |
@@ -57,6 +57,8 @@ src/
   layers/vector-layer.ts   rivières, routes, frontières (rubans GPU par zoom)
   layers/basin-layer.ts    contours des bassins (le remplissage est peint par le shader du terrain)
   layers/overlay-layer.ts  couches optionnelles WMS/ArcGIS (Cadastre, GRHQ, LiDAR) : textures drapées + cache client
+  layers/hd-imagery-layer.ts  imagerie HD à la demande (Esri export / EOX WMS, ≤ 140 km), overlay dédié sous les couches DQ
+  layers/detail-layer.ts   détail vectoriel z12–z14 (rues locales, ruisseaux, plans d’eau earcut, libellés) en rubans/mesh GPU
   overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, sommets, bassins, rues, échelle)
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
   plugins/builtins.ts      6 plugins intégrés (altimétrie + source d’imagerie, hydrographie, voirie, repères, navigation, données Québec)
@@ -66,7 +68,8 @@ config/region.json         emprise, résolutions, zooms, préréglages caméra
 config/basins-*.json       palette et noms des bassins
 scripts/                   pipeline de données, e2e, benchmark, captures
 server/index.mjs           serveur local de production (statiques, gzip, Range, /api/plugins, /api/overlay*, /api/health)
-server/overlay-proxy.mjs   adaptateurs WMS/ArcGIS (Cadastre, GRHQ, LiDAR), cache disque data/cache/overlays, /api/overlays/sources
+server/overlay-proxy.mjs   adaptateurs WMS/ArcGIS (Cadastre 2048 px, GRHQ, LiDAR) + imagerie HD (Esri/EOX), cache data/cache/overlays, /api/overlays/sources
+server/detail-proxy.mjs    découpage des tuiles OpenFreeMap z12–z14 en rues/ruisseaux/plans d’eau/libellés, /api/detail
 data/                      généré, ignoré par Git
 ```
 
@@ -76,9 +79,10 @@ data/                      généré, ignoré par Git
   hauteur GPU en km = `altitude_m / 1000 * exaggeration`. Le MNT et toutes les textures sont stockés avec la **ligne 0 = sud**
   (v=0 au sud) ; l'imagerie JPEG est retournée en conséquence dans `build-imagery.py`, et `UNPACK_FLIP_Y_WEBGL` reste `false`.
 - **MNT** : `data/dem/height.f16` est du float16 brut (W×H×2 octets), pas du float32. `normal.bin` est RG8 (2 octets/texel).
-- **Eau** : il n'y a **pas** de géométrie d'eau. `data/raster/water-mask.png` (8192×4096) est rasterisé depuis les polygones
-  OpenMapTiles z11 (`scripts/data/build-watermask.py`) et appliqué dans le fragment shader du terrain. C'est volontaire :
-  les surfaces restent planes et suivent le MNT sans artefacts de tuiles ni z-fighting.
+- **Eau** : au niveau régional, il n'y a **pas** de géométrie d'eau : `data/raster/water-mask.png` (8192×4096) est
+  rasterisé depuis les polygones OpenMapTiles z11 (`scripts/data/build-watermask.py`) et appliqué dans le fragment shader
+  du terrain (surfaces planes, pas d'artefacts de tuiles). À zoom rapproché (≤ 30 km), `DetailLayer` ajoute des
+  polygones d'eau z12–z14 triangulés (earcut) drapés sur le MNT, sauf si GRHQ/LiDAR (couches officielles) est actif.
 - **Bassins** : `basin-colors.png` (4096×2048, RGBA) est peint dans le shader du terrain ; `basins.hmpk` ne contient que
   les contours (densifiés ≤ 4 km). Les remplissages ne sont plus des maillages GPU.
 - **Imagerie multi-sources** : `manifest.imagery.sources` liste 5 mosaïques locales (`esri`, `s2cloudless-2025`,
@@ -86,12 +90,31 @@ data/                      généré, ignoré par Git
   sélectionne la texture active, `Renderer.ensureImagerySource()` charge la nouvelle source sans bloquer l'ancienne.
   Les tuiles EOX sans données et les tuiles USGS hors États-Unis sont remplacées par Esri dans `build-imagery.py`.
 - **Couches optionnelles Données Québec** : `server/overlay-proxy.mjs` construit les requêtes amont (WMS 1.1.1
-  `EPSG:4326` pour GRHQ/LiDAR, ArcGIS `export` pour le Cadastre), met en cache dans `data/cache/overlays/<id>/<sha1>.png`
-  et sert `/api/overlay/<id>?bbox=...`. Le client (`DynamicOverlayLayer`) ne demande une image que lorsque la caméra est
-  stable et que la vue sort de l'emprise couverte ; `TerrainLayer` échantillonne jusqu'à 3 textures overlay (unités 5–7,
-  `uOverlayRect*` en UV, `uOverlayAlpha*`). Contraintes des services : Cadastre ≤ 7,5 km (carré ±3,6 km), LiDAR ≤ 32 km
-  (carré ±21 km, couverture partielle), GRHQ ≤ 450 km (emprise visible + 18 %). Les couches sont désactivées par défaut
-  et nécessitent Internet au premier affichage (puis cache).
+  `EPSG:4326` pour GRHQ/LiDAR, ArcGIS `export` pour le Cadastre 2048 px), met en cache dans
+  `data/cache/overlays/<id>/<sha1>.png` et sert `/api/overlay/<id>?bbox=...`. Le client (`DynamicOverlayLayer`) ne demande
+  une image que lorsque la caméra est stable et que la vue sort de l'emprise couverte ; `TerrainLayer` échantillonne
+  jusqu'à 3 textures overlay (unités 5–7, `uOverlayRect*` en UV, `uOverlayAlpha*`) **puis** une texture HD (unité 8,
+  `uHdImagery`/`uHdRect`/`uHdAlpha`). **Ne pas factoriser les fusions d'overlays dans une fonction GLSL avec paramètres
+  `sampler2D` + `inout`** : ANGLE a produit un shader qui masquait le cadastre dès que l'imagerie HD était active ; les
+  fusions sont explicites dans le shader (HD → overlay0 → overlay1 → overlay2) et un test de pixels e2e le vérifie.
+  Contraintes des services : Cadastre ≤ 7,5 km (carré ±3,6 km), LiDAR ≤ 32 km (carré ±21 km, couverture partielle),
+  GRHQ ≤ 450 km (emprise visible + 18 %). Les couches sont désactivées par défaut et nécessitent Internet au premier
+  affichage (puis cache). Le service Cadastre ne renvoie que des limites (remplissage transparent, largeur 0,7 pt) ;
+  `refineCadastreImage()` (overlay-layer) les recolore en cyan clair (alpha d’origine) pour qu’elles restent lisibles sur
+  l’orthophoto, et l’opacité par défaut est 0,7. Un export 4096 px a été testé mais le service met ~65 s : rester à 2048 px.
+- **Imagerie HD** : `HdImageryLayer` demande `/api/imagery-hd/<source>` quand `state.imagery && state.hdImagery`, que la
+  source est `esri`, `s2cloudless-2025` ou `s2cloudless-2020`, et que la caméra est à ≤ 140 km. L'image est en EPSG:4326
+  (ArcGIS export pour Esri, WMS EOX pour Sentinel-2), 2048 px, dans le cache `data/cache/overlays/hd-<source>/`.
+  Attention à ne pas relancer une requête à chaque frame pendant le chargement de la première source (`loadingSource`
+  dans `HdImageryLayer`) : cela envoyait 20+ requêtes et faisait chuter les FPS. La bascule `hdImagery` est découplée de
+  `imagery` et des couches Données Québec.
+- **Détail vectoriel z12–z14** : `Renderer.detailRequestFor()` choisit z14 (≤ 5,5 km), z13 (≤ 14 km) ou z12 (≤ 30 km),
+  avec une emprise carrée autour de la cible, élargie au rectangle visible si la vue est rasante et plafonnée à 81
+  tuiles (`data/cache/vector/z12..z14`). `DetailLayer` construit des rubans GPU (rues + ruisseaux) et des polygones d'eau
+  triangulés avec **earcut**, drapés sur le terrain. Quand `state.grhq` ou `state.lidar` est actif, les ruisseaux et
+  polygones d'eau OSM détaillés sont masqués (les couches officielles peintes dans le shader du terrain priment) ; la
+  voirie statique z11 n'est masquée que si le détail couvre toute la vue (`detailCoversView`). Les noms de rues et d'eau
+  du détail sont fournis à `BuiltinOverlay`, **après** le placement des villes/villages (priorité absolue des villes).
 - **Caméra** : `Camera.update()` invalide `lastPose` ; ne jamais mettre en cache `pose()` au-delà d'une frame sans invalider.
   Contrôles souris façon Google Maps : clic gauche = `panByPixels`, clic droit/milieu = `orbit`, molette = zoom vers le
   curseur (la cible glisse vers le point visé proportionnellement au facteur de zoom). Le cluster HTML `#map-controls`
@@ -144,7 +167,9 @@ Sources ouvertes, téléchargées avec cache dans `data/cache/` (ignoré) :
 | Masque d'eau 8192×4096 | polygones eau OpenMapTiles z11 | `scripts/data/build-watermask.py` | `data/raster/water-mask.png` |
 | Bassins niveau 6 | HydroBASINS v1c (WWF/HydroSHEDS) | `scripts/data/build-basins.py`, `scripts/pack-basins.mjs` | `data/basins/*` |
 | Manifeste | orchestrateur | `scripts/build-data.mjs` | `data/manifest.json` |
-| Couches Données Québec (optionnelles) | Cadastre (ArcGIS REST), GRHQ WMS détaillé, lits LiDAR WMS | `server/overlay-proxy.mjs` à la demande (pas dans data:build) | cache `data/cache/overlays/` |
+| Couches Données Québec (optionnelles) | Cadastre (ArcGIS REST, 2048 px, limites recolorées cyan), GRHQ WMS détaillé, lits LiDAR WMS | `server/overlay-proxy.mjs` à la demande (pas dans data:build) | cache `data/cache/overlays/` |
+| Imagerie HD à la demande | Esri World Imagery export ArcGIS, EOX WMS Sentinel-2 cloudless | `server/overlay-proxy.mjs` (`/api/imagery-hd/<source>`) | cache `data/cache/overlays/hd-<source>/` |
+| Détail vectoriel à la demande | OpenFreeMap / OpenMapTiles / OSM tuiles z12–z14 | `server/detail-proxy.mjs` (`/api/detail`) | cache partagé `data/cache/vector/z12..z14/` |
 
 L'emprise et les résolutions se règlent dans `config/region.json` ; après modification, lancer `npm run data:build`.
 Le pipeline complet est idempotent grâce au cache de tuiles ; `npm run data:verify` contrôle dimensions, altitudes
@@ -152,12 +177,13 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 
 ## Tests et vérification
 
-- `npm test` : 28 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
-  OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, tailles, URL WMS/ArcGIS).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 36 points
-  (WebGL2 matériel, 9 plugins, 5 sources d’imagerie + changement à chaud, couches Données Québec via le proxy, sonde,
-  6× par défaut, clic gauche = pan, clic droit = orbite, zoom vers le curseur, noms de villes/rues sans chevauchement
-  + option désactivable, boussole, zoom +/−, 2D/3D, préréglage Gaspésie, clavier, contrôles, 60×, export PNG, 4K).
+- `npm test` : 29 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
+  OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, tailles, URL WMS/ArcGIS et HD).
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 41 points
+  (WebGL2 matériel, 9 plugins / 28 contrôles, 5 sources d’imagerie + changement à chaud, couches Données Québec via le
+  proxy, imagerie HD active et découplée, test de pixels cadastre au-dessus du HD, détail z14 rues/ruisseaux/plans d’eau,
+  priorité des villes sur les rues en détail z12, sonde, 6× par défaut, clic gauche = pan, clic droit = orbite, zoom vers
+  le curseur, noms de villes/rues, boussole, zoom +/−, 2D/3D, préréglage Gaspésie, clavier, contrôles, 60×, export PNG, 4K).
   En cas d'échec, le script nettoie le serveur et sort en code 1.
 - `npm run benchmark` : tableau FPS/triangles/tampon interne (Chrome headless, GPU matériel).
 - Les captures de `docs/screenshots/` sont régénérables par `npm run screenshots`.

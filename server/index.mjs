@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { handleOverlayApi } from './overlay-proxy.mjs';
+import { handleDetailApi } from './detail-proxy.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -120,11 +121,13 @@ function serveFile(req, res, file, { cacheControl = 'no-cache', allowGzip = fals
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
-  if (urlPath.startsWith('/api/overlay')) {
-    handleOverlayApi(req, res, new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`), ROOT).catch((err) => {
-      console.error('[overlay]', err);
+  if (urlPath.startsWith('/api/overlay') || urlPath.startsWith('/api/imagery-hd') || urlPath === '/api/detail') {
+    const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const handler = urlPath === '/api/detail' ? handleDetailApi : handleOverlayApi;
+    handler(req, res, urlObj, ROOT).catch((err) => {
+      console.error('[api données]', err);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ error: 'erreur interne du proxy d’overlay' }));
+      res.end(JSON.stringify({ error: 'erreur interne du service de données' }));
     });
     return;
   }

@@ -32,6 +32,34 @@ export const OVERLAY_SOURCES = {
   },
 };
 
+// Imagerie haute résolution à la demande (overlay drapé quand la caméra est proche).
+export const HD_IMAGERY_SOURCES = {
+  esri: { id: 'esri', kind: 'arcgis-export', endpoint: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export', maxDim: 2048 },
+  's2cloudless-2025': { id: 's2cloudless-2025', kind: 'eox-wms', endpoint: 'https://tiles.maps.eox.at/wms', layers: 's2cloudless-2025', maxDim: 2048 },
+  's2cloudless-2020': { id: 's2cloudless-2020', kind: 'eox-wms', endpoint: 'https://tiles.maps.eox.at/wms', layers: 's2cloudless-2020', maxDim: 2048 },
+};
+export const HD_IMAGERY_MAX_DISTANCE_KM = 140;
+
+export function hdImageryPublic() {
+  return { sources: Object.keys(HD_IMAGERY_SOURCES), maxDistanceKm: HD_IMAGERY_MAX_DISTANCE_KM };
+}
+
+/** URL amont d'une image haute résolution (Esri ArcGIS export ou WMS EOX Sentinel-2 cloudless), en EPSG:4326. */
+export function buildHdImageryUrl(sourceId, bbox, width, height) {
+  const source = HD_IMAGERY_SOURCES[sourceId];
+  if (!source) return null;
+  const bboxText = `${bbox.west.toFixed(6)},${bbox.south.toFixed(6)},${bbox.east.toFixed(6)},${bbox.north.toFixed(6)}`;
+  if (source.kind === 'arcgis-export') {
+    const params = new URLSearchParams({ bbox: bboxText, bboxSR: '4326', imageSR: '4326', size: `${width},${height}`, format: 'jpg', f: 'image', dpi: '96' });
+    return `${source.endpoint}?${params.toString()}`;
+  }
+  const params = new URLSearchParams({
+    service: 'WMS', version: '1.1.1', request: 'GetMap', layers: source.layers, styles: '', srs: 'EPSG:4326',
+    bbox: bboxText, width: String(width), height: String(height), format: 'image/jpeg',
+  });
+  return `${source.endpoint}?${params.toString()}`;
+}
+
 export function overlaySourcesPublic() {
   return Object.values(OVERLAY_SOURCES)
     .sort((a, b) => a.order - b.order)
@@ -108,14 +136,12 @@ async function fetchUpstream(url) {
 
 const inFlight = new Map();
 
-async function getOverlayImage(root, source, bbox) {
-  const { width, height } = imageSizeFor(bbox, source.maxDim ?? 2048);
-  const url = buildUpstreamUrl(source, bbox, width, height);
+async function getCachedImage(root, cacheName, url) {
   const key = crypto.createHash('sha1').update(url).digest('hex');
-  const dir = path.join(root, 'data/cache/overlays', source.id);
+  const dir = path.join(root, 'data/cache/overlays', cacheName);
   for (const [ext, mime] of [['png', 'image/png'], ['jpg', 'image/jpeg']]) {
     const cached = path.join(dir, `${key}.${ext}`);
-    if (fs.existsSync(cached)) return { buffer: fs.readFileSync(cached), mime, width, height, cached: true };
+    if (fs.existsSync(cached)) return { buffer: fs.readFileSync(cached), mime, cached: true };
   }
   if (inFlight.has(key)) return inFlight.get(key).then((r) => ({ ...r, cached: false }));
   const task = (async () => {
@@ -126,10 +152,26 @@ async function getOverlayImage(root, source, bbox) {
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, buffer);
     fs.renameSync(tmp, file);
-    return { buffer, mime: info.mime, width, height, cached: false };
+    return { buffer, mime: info.mime, cached: false };
   })().finally(() => inFlight.delete(key));
   inFlight.set(key, task);
   return task;
+}
+
+async function getOverlayImage(root, source, bbox) {
+  const { width, height } = imageSizeFor(bbox, source.maxDim ?? 2048);
+  const url = buildUpstreamUrl(source, bbox, width, height);
+  const result = await getCachedImage(root, source.id, url);
+  return { ...result, width, height };
+}
+
+async function getHdImagery(root, sourceId, bbox) {
+  const source = HD_IMAGERY_SOURCES[sourceId];
+  if (!source) return null;
+  const { width, height } = imageSizeFor(bbox, source.maxDim ?? 2048);
+  const url = buildHdImageryUrl(sourceId, bbox, width, height);
+  const result = await getCachedImage(root, `hd-${sourceId}`, url);
+  return { ...result, width, height };
 }
 
 /**
@@ -143,7 +185,26 @@ export async function handleOverlayApi(req, res, urlObj, root) {
     res.end(JSON.stringify(body));
   };
   if (pathname === '/api/overlays/sources') {
-    json(200, { sources: overlaySourcesPublic() });
+    json(200, { sources: overlaySourcesPublic(), hdImagery: hdImageryPublic() });
+    return true;
+  }
+  if (pathname.startsWith('/api/imagery-hd/')) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { json(405, { error: 'méthode non autorisée' }); return true; }
+    const sourceId = decodeURIComponent(pathname.slice('/api/imagery-hd/'.length)).replace(/\/+$/, '');
+    if (!HD_IMAGERY_SOURCES[sourceId]) { json(404, { error: `source d’imagerie HD inconnue : ${sourceId}` }); return true; }
+    const bbox = parseBBox(urlObj.searchParams.get('bbox'));
+    if (!bbox) { json(400, { error: 'bbox invalide (attendu : ouest,sud,est,nord en degrés)' }); return true; }
+    try {
+      const result = await getHdImagery(root, sourceId, bbox);
+      res.writeHead(200, {
+        'Content-Type': result.mime, 'Content-Length': result.buffer.length, 'Cache-Control': 'private, max-age=300',
+        'X-HyperMap-Hd': sourceId, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss', 'Access-Control-Allow-Origin': '*',
+      });
+      res.end(req.method === 'HEAD' ? undefined : result.buffer);
+    } catch (err) {
+      console.warn(`[imagery-hd:${sourceId}] ${err.message}`);
+      json(502, { error: `imagerie HD ${sourceId} indisponible : ${err.message}` });
+    }
     return true;
   }
   if (!pathname.startsWith('/api/overlay/')) return false;

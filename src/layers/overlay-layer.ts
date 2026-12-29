@@ -41,7 +41,35 @@ function padBBox(inner: [number, number, number, number], domain: DomainDegrees,
   ];
 }
 
-function createOverlayTexture(gl: WebGL2RenderingContext, image: HTMLImageElement): WebGLTexture {
+/**
+ * Le service du Cadastre renvoie des fonds de lots semi-transparents (alpha ~60–100) qui voilent l'imagerie
+ * et des limites noires peu lisibles sur orthophoto. On conserve les limites (alpha ≥ 100), on renforce leur
+ * alpha et on les colore en cyan clair pour qu'elles restent nettes au-dessus de l'imagerie HD et du relief.
+ */
+function refineCadastreImage(image: HTMLImageElement): TexImageSource {
+  const w = image.naturalWidth, h = image.naturalHeight;
+  if (!w || !h) return image;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return image;
+  ctx.drawImage(image, 0, 0);
+  try {
+    const data = ctx.getImageData(0, 0, w, h);
+    const px = data.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const a = px[i + 3];
+      if (a === 0) continue;
+      // Le service ne renvoie que des limites (le remplissage des lots est transparent) : on recolore le
+      // trait en cyan clair et on renforce légèrement l'alpha pour qu'il reste lisible sur l'orthophoto.
+      px[i] = 135; px[i + 1] = 235; px[i + 2] = 255;
+      px[i + 3] = a;
+    }
+    ctx.putImageData(data, 0, 0);
+    return c;
+  } catch { return image; }
+}
+
+export function createOverlayTexture(gl: WebGL2RenderingContext, image: TexImageSource): WebGLTexture {
   const tex = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -123,7 +151,8 @@ export class DynamicOverlayLayer {
         objectUrl = URL.createObjectURL(blob);
         const image = await loadImageElement(objectUrl);
         if (token !== state.token) return;
-        const tex = createOverlayTexture(gl, image);
+        const source = state.meta.id === 'cadastre' ? refineCadastreImage(image) : image;
+        const tex = createOverlayTexture(gl, source);
         if (state.texture) gl.deleteTexture(state.texture);
         state.texture = tex;
         state.rect = bbox;

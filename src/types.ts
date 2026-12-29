@@ -30,6 +30,7 @@ export interface AppState {
   hypsometric: boolean;
   imagery: boolean;
   imagerySource: string;
+  hdImagery: boolean;
   contours: boolean;
   water: boolean;
   rivers: boolean;
@@ -59,6 +60,7 @@ export const DEFAULT_STATE: AppState = {
   hypsometric: true,
   imagery: true,
   imagerySource: 'esri',
+  hdImagery: true,
   contours: true,
   water: true,
   rivers: true,
@@ -75,7 +77,7 @@ export const DEFAULT_STATE: AppState = {
   autoRotate: false,
   minimap: true,
   cadastre: false,
-  cadastreOpacity: 0.9,
+  cadastreOpacity: 0.7,
   grhq: false,
   grhqOpacity: 0.82,
   lidar: false,

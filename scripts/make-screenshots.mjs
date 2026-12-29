@@ -19,7 +19,7 @@ const shots = [
   { file: 'montreal-rues.jpg', query: 'lon=-73.62&lat=45.51&dist=52&yaw=8&pitch=42&exag=3&immediate=1', state: {} },
   { file: 'sud-quebec-45x.jpg', view: 'sud-quebec', exag: 45, state: { basins: false, contours: true } },
   { file: 'imagerie-sentinel2.jpg', query: 'view=quebec-charlevoix&exag=12', state: { imagerySource: 's2cloudless-2025', hypsometric: false, basins: false } },
-  { file: 'cadastre.jpg', query: 'lon=-73.575&lat=45.507&dist=4.4&yaw=0&pitch=62&exag=3&immediate=1', state: { cadastre: true, basins: false, roads: false, contours: false } },
+  { file: 'cadastre.jpg', query: 'lon=-73.575&lat=45.507&dist=3.2&yaw=0&pitch=62&exag=3&immediate=1', state: { cadastre: true, basins: false, roads: false, contours: false } },
   { file: 'lidar.jpg', query: 'lon=-71.65&lat=48.42&dist=20&yaw=15&pitch=48&exag=8&immediate=1', state: { lidar: true } },
   { file: 'grhq.jpg', query: 'view=gaspesie&exag=20', state: { grhq: true, grhqOpacity: 0.62 } },
 ];
@@ -42,6 +42,14 @@ try {
     const overlayKey = ['cadastre', 'lidar', 'grhq'].find((k) => shot.state[k]);
     if (overlayKey) {
       await page.waitForFunction((id) => window.hypermap.renderer.overlayStatus()[id]?.active === true, overlayKey, { timeout: 90000 }).catch(() => console.warn(`  (couche ${overlayKey} non active pour ${shot.file})`));
+    }
+    // Attend l'imagerie HD et le détail vectoriel lorsqu'ils sont pertinents à cette distance.
+    const dist = await page.evaluate(() => window.hypermap.renderer.camera.current.distance);
+    if (dist <= 140) {
+      await page.waitForFunction(() => { const h = window.hypermap.renderer.hdStatus(); return h.active || h.error || !window.hypermap.store.get('hdImagery'); }, null, { timeout: 60000 }).catch(() => console.warn(`  (imagerie HD non active pour ${shot.file})`));
+    }
+    if (dist <= 30) {
+      await page.waitForFunction(() => { const d = window.hypermap.renderer.detailStatus(); return (d.active && d.labels !== undefined) || d.error; }, null, { timeout: 60000 }).catch(() => console.warn(`  (détail vectoriel non actif pour ${shot.file})`));
     }
     await page.waitForTimeout(2500);
     // Attend deux relevés consécutifs à 60 FPS (le temps que le pack vectoriel z11 et les shaders se stabilisent).

@@ -58,6 +58,9 @@ uniform vec4 uOverlayRect2;
 uniform float uOverlayAlpha0;
 uniform float uOverlayAlpha1;
 uniform float uOverlayAlpha2;
+uniform sampler2D uHdImagery;
+uniform vec4 uHdRect;
+uniform float uHdAlpha;
 uniform vec3 uCameraPos;
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
@@ -80,14 +83,6 @@ vec3 hypo(float h) {
   c = mix(c, vec3(0.90, 0.88, 0.85), smoothstep(1350.0, 1700.0, h));
   c = mix(c, vec3(1.0, 1.0, 1.0), smoothstep(1700.0, 2000.0, h));
   return c;
-}
-
-void blendOverlay(sampler2D tex, vec4 rect, float alpha, vec2 uv, inout vec3 col) {
-  if (alpha <= 0.001) return;
-  vec2 t = (uv - rect.xy) / rect.zw;
-  if (t.x < 0.0 || t.x > 1.0 || t.y < 0.0 || t.y > 1.0) return;
-  vec4 oc = texture(tex, t);
-  col = mix(col, oc.rgb, clamp(oc.a * alpha, 0.0, 1.0));
 }
 
 void main() {
@@ -164,10 +159,36 @@ void main() {
     col = mix(col, waterCol, waterMix);
   }
 
-  // Couches optionnelles (Cadastre, GRHQ, lits d'écoulement LiDAR) : images WMS/ArcGIS drapées sur le terrain.
-  blendOverlay(uOverlay0, uOverlayRect0, uOverlayAlpha0, vUv, col);
-  blendOverlay(uOverlay1, uOverlayRect1, uOverlayAlpha1, vUv, col);
-  blendOverlay(uOverlay2, uOverlayRect2, uOverlayAlpha2, vUv, col);
+  // Imagerie haute résolution à la demande, puis couches optionnelles (Cadastre, GRHQ, LiDAR) : images drapées.
+  // Fusion explicite dans l'ordre HD → Cadastre → GRHQ → LiDAR (les villes/rues restent des overlays 2D séparés).
+  if (uHdAlpha > 0.001) {
+    vec2 th = (vUv - uHdRect.xy) / uHdRect.zw;
+    if (th.x >= 0.0 && th.x <= 1.0 && th.y >= 0.0 && th.y <= 1.0) {
+      vec4 hc = texture(uHdImagery, th);
+      col = mix(col, hc.rgb, clamp(hc.a * uHdAlpha, 0.0, 1.0));
+    }
+  }
+  if (uOverlayAlpha0 > 0.001) {
+    vec2 t0 = (vUv - uOverlayRect0.xy) / uOverlayRect0.zw;
+    if (t0.x >= 0.0 && t0.x <= 1.0 && t0.y >= 0.0 && t0.y <= 1.0) {
+      vec4 oc0 = texture(uOverlay0, t0);
+      col = mix(col, oc0.rgb, clamp(oc0.a * uOverlayAlpha0, 0.0, 1.0));
+    }
+  }
+  if (uOverlayAlpha1 > 0.001) {
+    vec2 t1 = (vUv - uOverlayRect1.xy) / uOverlayRect1.zw;
+    if (t1.x >= 0.0 && t1.x <= 1.0 && t1.y >= 0.0 && t1.y <= 1.0) {
+      vec4 oc1 = texture(uOverlay1, t1);
+      col = mix(col, oc1.rgb, clamp(oc1.a * uOverlayAlpha1, 0.0, 1.0));
+    }
+  }
+  if (uOverlayAlpha2 > 0.001) {
+    vec2 t2 = (vUv - uOverlayRect2.xy) / uOverlayRect2.zw;
+    if (t2.x >= 0.0 && t2.x <= 1.0 && t2.y >= 0.0 && t2.y <= 1.0) {
+      vec4 oc2 = texture(uOverlay2, t2);
+      col = mix(col, oc2.rgb, clamp(oc2.a * uOverlayAlpha2, 0.0, 1.0));
+    }
+  }
 
   // Brume atmosphérique.
   float fog = 1.0 - exp(-dist * uFogDensity);
@@ -219,6 +240,7 @@ export class TerrainLayer {
       'uFogColor', 'uFogDensity', 'uUseImagery', 'uUseHypso', 'uContours', 'uContourStrength', 'uBasin', 'uBasinAlpha',
       'uWaterMask', 'uWaterEnabled', 'uTime',
       'uOverlay0', 'uOverlay1', 'uOverlay2', 'uOverlayRect0', 'uOverlayRect1', 'uOverlayRect2', 'uOverlayAlpha0', 'uOverlayAlpha1', 'uOverlayAlpha2',
+      'uHdImagery', 'uHdRect', 'uHdAlpha',
     ]);
 
     const half = new Uint16Array(heightBuffer);
@@ -352,7 +374,7 @@ export class TerrainLayer {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * 6);
   }
 
-  draw(pose: CameraPose, state: AppState, sun: Vec3, fogColor: Vec3, fogDensity: number, time = 0, overlays: OverlayBinding[] = []): void {
+  draw(pose: CameraPose, state: AppState, sun: Vec3, fogColor: Vec3, fogDensity: number, time = 0, overlays: OverlayBinding[] = [], hd: { active: boolean; texture: WebGLTexture | null; rect: [number, number, number, number] } | null = null): void {
     if (this.instanceCount === 0) return;
     const gl = this.gl;
     gl.useProgram(this.program);
@@ -395,6 +417,16 @@ export class TerrainLayer {
         gl.uniform4f(u[`uOverlayRect${i}`], 0, 0, 1, 1);
         gl.uniform1f(u[`uOverlayAlpha${i}`], 0);
       }
+    }
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D, hd?.active && hd.texture ? hd.texture : this.normalTex);
+    gl.uniform1i(u.uHdImagery, 8);
+    if (hd?.active && hd.texture) {
+      gl.uniform4f(u.uHdRect, hd.rect[0], hd.rect[1], hd.rect[2], hd.rect[3]);
+      gl.uniform1f(u.uHdAlpha, 1);
+    } else {
+      gl.uniform4f(u.uHdRect, 0, 0, 1, 1);
+      gl.uniform1f(u.uHdAlpha, 0);
     }
     gl.uniformMatrix4fv(u.uViewProj, false, pose.viewProj);
     gl.uniform2f(u.uDomainKm, this.widthKm, this.heightKm);

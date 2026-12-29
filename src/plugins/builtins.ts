@@ -12,14 +12,15 @@ function altimetryPlugin(manifest?: Manifest): HypermapPlugin {
     activate(api) {
       api.controls.add({ id: 'hypsometric', label: 'Teinte altimétrique', type: 'toggle', order: 1, hint: 'Rampe de couleurs par altitude (0 à 2 000 m)', get: () => api.state.get('hypsometric'), set: (v) => api.state.set('hypsometric', v) });
       api.controls.add({ id: 'imagery', label: 'Imagerie satellite', type: 'toggle', order: 2, hint: 'Mosaïque satellite drapée sur le relief (voir la source ci-dessous)', get: () => api.state.get('imagery'), set: (v) => api.state.set('imagery', v) });
+      api.controls.add({ id: 'hdImagery', label: 'Imagerie haute résolution', type: 'toggle', order: 3, hint: 'Détail Esri / Sentinel-2 à zoom rapproché (≤ 140 km), superposé à la mosaïque régionale', get: () => api.state.get('hdImagery'), set: (v) => api.state.set('hdImagery', v) });
       api.controls.add({
-        id: 'imagerySource', label: 'Source d’imagerie', type: 'select', order: 3,
-        hint: 'Mosaïques locales : Esri, Sentinel-2 cloudless 2020/2025, NASA GIBS, USGS NAIP + repli Esri. Le changement est immédiat.',
+        id: 'imagerySource', label: 'Source d’imagerie', type: 'select', order: 4,
+        hint: 'Mosaïques locales : Esri, Sentinel-2 cloudless 2020/2025, NASA GIBS, USGS NAIP + repli Esri. Le changement est immédiat ; l’imagerie haute résolution s’ajoute à zoom rapproché pour Esri et Sentinel-2.',
         options,
         get: () => String(api.state.get('imagerySource') ?? 'esri'),
         set: (v) => { api.state.set('imagerySource', String(v)); if (!api.state.get('imagery')) api.state.set('imagery', true); },
       });
-      api.controls.add({ id: 'contours', label: 'Courbes de niveau', type: 'toggle', order: 4, hint: 'Équidistance 100 m, courbes maîtresses tous les 500 m', get: () => api.state.get('contours'), set: (v) => api.state.set('contours', v) });
+      api.controls.add({ id: 'contours', label: 'Courbes de niveau', type: 'toggle', order: 5, hint: 'Équidistance 100 m, courbes maîtresses tous les 500 m', get: () => api.state.get('contours'), set: (v) => api.state.set('contours', v) });
     },
   };
 }
@@ -29,7 +30,7 @@ const quebecData: HypermapPlugin = {
   description: 'Cadastre du Québec, GRHQ (hydrographie détaillée) et lits d’écoulement potentiels issus du LiDAR, chargés à la demande.',
   activate(api) {
     const pct = (v: number) => `${Math.round(v * 100)} %`;
-    api.controls.add({ id: 'cadastre', label: 'Cadastre (lots)', type: 'toggle', order: 1, hint: 'Limites des lots rénovés — zoom maximal requis (≤ 7,5 km)', get: () => api.state.get('cadastre'), set: (v) => api.state.set('cadastre', v) });
+    api.controls.add({ id: 'cadastre', label: 'Cadastre (lots)', type: 'toggle', order: 1, hint: 'Limites des lots rénovés (tracé clair au-dessus de l’imagerie) — zoom maximal requis (≤ 7,5 km)', get: () => api.state.get('cadastre'), set: (v) => api.state.set('cadastre', v) });
     api.controls.add({ id: 'cadastreOpacity', label: 'Opacité du cadastre', type: 'slider', order: 2, min: 0.1, max: 1, step: 0.05, format: pct, get: () => api.state.get('cadastreOpacity'), set: (v) => api.state.set('cadastreOpacity', v) });
     api.controls.add({ id: 'grhq', label: 'GRHQ — hydrographie détaillée', type: 'toggle', order: 3, hint: 'Surfaces, cours d’eau, rives et sens d’écoulement (WMS détaillé) — jusqu’à ~450 km', get: () => api.state.get('grhq'), set: (v) => api.state.set('grhq', v) });
     api.controls.add({ id: 'grhqOpacity', label: 'Opacité de la GRHQ', type: 'slider', order: 4, min: 0.1, max: 1, step: 0.05, format: pct, get: () => api.state.get('grhqOpacity'), set: (v) => api.state.set('grhqOpacity', v) });
