@@ -43,6 +43,7 @@ async function boot(): Promise<void> {
   callbacks.onFullscreen = () => ui.toggleFullscreen();
   callbacks.onNotice = (message, tone) => ui.toast(message, tone ?? 'info');
   callbacks.onVectorZoom = (zoom: number, loading: boolean) => { if (loading) console.info(`[HyperMap] chargement du pack vectoriel z${zoom}…`); };
+  callbacks.onMapClick = (lon: number, lat: number) => { if (store.get('cadastre')) void ui.inspectLotAt(lon, lat); };
 
   for (const plugin of builtinPlugins(manifest)) host.register(plugin, 'builtin');
 

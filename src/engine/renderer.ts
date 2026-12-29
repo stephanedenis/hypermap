@@ -29,6 +29,7 @@ export interface RendererCallbacks {
   onFullscreen?: () => void;
   onNotice?: (message: string, tone?: 'info' | 'error') => void;
   onVectorZoom?: (zoom: number, loading: boolean) => void;
+  onMapClick?: (lon: number, lat: number) => void;
 }
 interface ProbeHit { internal: ProbeInfo; px: number; py: number }
 
@@ -709,10 +710,18 @@ export class HypermapRenderer {
     });
     const endDrag = (e: PointerEvent) => {
       if (e.pointerId !== this.dragPointer) return;
+      const wasPan = this.dragMode === 'pan';
+      const moved = this.dragMoved;
       this.dragMode = 'none';
       this.dragPointer = -1;
       canvas.classList.remove('dragging');
       if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      // Clic simple (sans déplacement) : utilisé notamment pour ouvrir la fiche du lot cadastral.
+      if (wasPan && e.type === 'pointerup' && e.button === 0 && moved < 5 && this.callbacks.onMapClick) {
+        const p = this.pointerPx(e);
+        const hit = this.raycastScreen(p.x, p.y);
+        if (hit) this.callbacks.onMapClick(hit.lon, hit.lat);
+      }
     };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);

@@ -55,7 +55,7 @@ function overlayProxyApi(): Plugin {
   const handler = (req: any, res: any, next: any) => {
     const url = req.url || '/';
     const isDetail = url.startsWith('/api/detail');
-    if (!url.startsWith('/api/overlay') && !url.startsWith('/api/imagery-hd') && !url.startsWith('/api/imagery-tile') && !isDetail) return next();
+    if (!url.startsWith('/api/overlay') && !url.startsWith('/api/imagery-hd') && !url.startsWith('/api/imagery-tile') && !isDetail && !url.startsWith('/api/cache') && !url.startsWith('/api/cadastre')) return next();
     const handler = isDetail ? handleDetailApi : handleOverlayApi;
     handler(req, res, new URL(url, 'http://localhost'), ROOT).catch((err: Error) => {
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });

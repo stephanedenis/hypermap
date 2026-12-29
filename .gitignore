@@ -6,6 +6,7 @@ coverage/
 
 # Données locales générées (plusieurs centaines de Mo) — reconstruire avec « npm run data:build »
 /data/
+/cache/
 /plugins/**/node_modules/
 
 # Environnements et fichiers locaux

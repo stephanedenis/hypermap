@@ -37,7 +37,7 @@ const TILE = 256;
 const MAX_TILES = 320;
 const MAX_DIM = 6144;
 const CONCURRENCY = 24;
-const DEFAULT_MAX_ZOOM: Record<string, number> = { esri: 19, 's2cloudless-2025': 14, 's2cloudless-2020': 14 };
+const DEFAULT_MAX_ZOOM: Record<string, number> = { google: 20, esri: 19, 's2cloudless-2025': 14, 's2cloudless-2020': 14 };
 
 function mercY(lat: number): number {
   const r = (lat * Math.PI) / 180;
@@ -126,7 +126,7 @@ export class HdImageryLayer {
       return;
     }
     const padded = padBBox(req.bbox!, this.domain as DomainDegrees, 0.16);
-    const grid = chooseGrid(padded, this.tileMaxZoom[req.sourceId] ?? 19);
+    const grid = chooseGrid(padded, this.tileMaxZoom[req.sourceId] ?? 20);
     if (!grid) { this.active = false; return; }
     const current = this.loaded;
     if (current && current.sourceId === req.sourceId && current.zoom >= grid.zoom && rectContains(current.bbox, padded)) {

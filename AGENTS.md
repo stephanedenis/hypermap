@@ -7,7 +7,7 @@ Instructions pour les agents (DSH et autres) qui travaillent dans ce dépôt.
 - **HyperMap** est une application locale de carte 3D en relief du **sud du Québec et des régions voisines** :
   relief exagérable de 1× à 80× (6× par défaut), plans d'eau, rivières, routes, frontières, localités, sommets,
   noms de rues progressifs sans chevauchement (option désactivable),
-  courbes de niveau, teinte altimétrique, **5 sources d’imagerie satellite** et **bassins versants HydroBASINS**,
+  courbes de niveau, teinte altimétrique, **6 sources d’imagerie satellite** (dont Google Satellite local-only) et **bassins versants HydroBASINS**,
   plus des couches optionnelles **Données Québec** (Cadastre, GRHQ, lits d’écoulement potentiels LiDAR).
   **Toponymie complète** OSM : 13 457 villes/villages/lieux-dits, 8 797 montagnes/collines, 61 557 lacs et 4 221 rivières
   (71 242 libellés d’eau), affichés progressivement sans chevauchement.
@@ -25,7 +25,7 @@ npm run build && npm start  # build + serveur local sur http://127.0.0.1:4173
 npm run setup               # clone neuf : .venv Python + npm install + npm run data:build
 ```
 
-`data/` (≈ 540 Mo), `dist/`, `node_modules/` et `.venv/` sont **ignorés par Git** et générés localement.
+`data/` (≈ 550 Mo), `cache/` (cache local hors-ligne, ignoré), `dist/`, `node_modules/` et `.venv/` sont **ignorés par Git** et générés localement.
 Ne jamais committer `data/`, `dist/`, `.venv/`, `node_modules/`.
 
 - Machine cible : station de travail Linux, 40 cœurs, 125 Go de RAM, **NVIDIA Quadro RTX 5000 16 Go**.
@@ -39,7 +39,10 @@ Ne jamais committer `data/`, `dist/`, `.venv/`, `node_modules/`.
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 45 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 49 vérifications) |
+| `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
+| `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
+| `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
 | `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut les noms de rues z12) |
 | `npm run data:build -- manifest verify` | Réécrit seulement le manifeste puis vérifie les données |
 | `npm run benchmark` | Mesures FPS/triangles sur plusieurs résolutions et vues |
@@ -59,7 +62,7 @@ src/
   layers/vector-layer.ts   rivières, routes, frontières (rubans GPU par zoom)
   layers/basin-layer.ts    contours des bassins (le remplissage est peint par le shader du terrain)
   layers/overlay-layer.ts  couches optionnelles WMS/ArcGIS (Cadastre, GRHQ, LiDAR) : textures drapées + cache client
-  layers/hd-imagery-layer.ts  tuiles natives HD Esri (z19) / EOX (z14) en mosaïque Web Mercator, overlay sous les couches DQ
+  layers/hd-imagery-layer.ts  tuiles natives HD Google (z20) / Esri (z19) / EOX (z14) en mosaïque Web Mercator, overlay sous les couches DQ
   layers/detail-layer.ts   détail vectoriel z12–z14 (rues locales, ruisseaux, plans d’eau earcut, libellés) en rubans/mesh GPU
   overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, montagnes/collines, eau, bassins, rues)
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
@@ -70,9 +73,12 @@ config/region.json         emprise, résolutions, zooms, préréglages caméra
 config/basins-*.json       palette et noms des bassins
 scripts/                   pipeline de données (dont fetch-toponyms.mjs : Overpass complet), e2e, benchmark, captures
 server/index.mjs           serveur local de production (statiques, gzip, Range, /api/plugins, /api/overlay*, /api/health)
-server/overlay-proxy.mjs   adaptateurs WMS/ArcGIS (Cadastre 2048 px, GRHQ, LiDAR) + tuiles/imagerie HD (Esri z19, EOX z14), /api/overlay*, /api/imagery-tile, /api/imagery-hd, cache data/cache/overlays
+server/overlay-proxy.mjs   WMS/ArcGIS (Cadastre 2048 px, GRHQ, LiDAR) + tuiles HD (Google z20, Esri z19, EOX z14) + fiche lot /api/cadastre/lot ; cache via cache-store
+server/cache-store.mjs     racine du cache local (cache/ ou HYPERMAP_CACHE_DIR), statistiques /api/cache/stats
+scripts/cache.mjs          CLI cache:stats / cache:preload (Chrome headless) / cache:clear
 server/detail-proxy.mjs    découpage des tuiles OpenFreeMap z12–z14 en rues/ruisseaux/plans d’eau/libellés, /api/detail
-data/                      généré, ignoré par Git
+data/                      données de base locales, généré, ignoré par Git
+cache/                     cache local hors-ligne (hd-tiles, overlays, detail, lots), ignoré par Git
 ```
 
 ### Invariants et pièges à connaître
@@ -92,13 +98,14 @@ data/                      généré, ignoré par Git
   polygones d'eau z12–z14 triangulés (earcut) drapés sur le MNT, sauf si GRHQ/LiDAR (couches officielles) est actif.
 - **Bassins** : `basin-colors.png` (4096×2048, RGBA) est peint dans le shader du terrain ; `basins.hmpk` ne contient que
   les contours (densifiés ≤ 4 km). Les remplissages ne sont plus des maillages GPU.
-- **Imagerie multi-sources** : `manifest.imagery.sources` liste 5 mosaïques locales (`esri`, `s2cloudless-2025`,
-  `s2cloudless-2020`, `gibs`, `usgs`). `TerrainLayer` garde un cache `Map<id, WebGLTexture>` ; `state.imagerySource`
+- **Imagerie multi-sources** : `manifest.imagery.sources` liste 6 mosaïques locales (`google`, `esri`, `s2cloudless-2025`,
+  `s2cloudless-2020`, `gibs`, `usgs`). Google Satellite est local-only (conditions Google Maps, ne pas redistribuer),
+  avec tuiles natives jusqu’à z20. `TerrainLayer` garde un cache `Map<id, WebGLTexture>` ; `state.imagerySource`
   sélectionne la texture active, `Renderer.ensureImagerySource()` charge la nouvelle source sans bloquer l'ancienne.
   Les tuiles EOX sans données et les tuiles USGS hors États-Unis sont remplacées par Esri dans `build-imagery.py`.
 - **Couches optionnelles Données Québec** : `server/overlay-proxy.mjs` construit les requêtes amont (WMS 1.1.1
   `EPSG:4326` pour GRHQ/LiDAR, ArcGIS `export` pour le Cadastre 2048 px), met en cache dans
-  `data/cache/overlays/<id>/<sha1>.png` et sert `/api/overlay/<id>?bbox=...`. Le client (`DynamicOverlayLayer`) ne demande
+  `cache/overlays/<id>/<sha1>.png` (via `cacheDir`) et sert `/api/overlay/<id>?bbox=...`. Le client (`DynamicOverlayLayer`) ne demande
   une image que lorsque la caméra est stable et que la vue sort de l'emprise couverte ; `TerrainLayer` échantillonne
   jusqu'à 3 textures overlay (unités 5–7, `uOverlayRect*` en UV, `uOverlayAlpha*`) **puis** une texture HD (unité 8,
   `uHdImagery`/`uHdRect`/`uHdAlpha`). **Ne pas factoriser les fusions d'overlays dans une fonction GLSL avec paramètres
@@ -110,10 +117,10 @@ data/                      généré, ignoré par Git
   `refineCadastreImage()` (overlay-layer) les recolore en cyan clair (alpha d’origine) pour qu’elles restent lisibles sur
   l’orthophoto, et l’opacité par défaut est 0,7. Un export 4096 px a été testé mais le service met ~65 s : rester à 2048 px.
 - **Imagerie HD (tuiles natives)** : `HdImageryLayer` télécharge des tuiles Web Mercator via
-  `/api/imagery-tile/<source>/<z>/<x>/<y>` quand `state.imagery && state.hdImagery`, que la source est `esri` (z19),
-  `s2cloudless-2025` ou `s2cloudless-2020` (z14), et que la caméra est à ≤ 140 km. Le zoom est le plus élevé possible
+  `/api/imagery-tile/<source>/<z>/<x>/<y>` quand `state.imagery && state.hdImagery`, que la source est `google` (z20),
+  `esri` (z19), `s2cloudless-2025` ou `s2cloudless-2020` (z14), et que la caméra est à ≤ 140 km. Le zoom est le plus élevé possible
   sous un budget de 320 tuiles / 6144 px par côté ; les tuiles sont assemblées dans un canvas (cache client + cache
-  disque `data/cache/overlays/hd-tiles/<source>/<z>/`) puis uploadées. Le shader convertit la latitude équirectangulaire
+  disque `cache/hd-tiles/<source>/<z>/`) puis uploadées. Le shader convertit la latitude équirectangulaire
   en ordonnée Web Mercator (`uHdMerc`, `uLatRange`) — indispensable pour l’alignement avec le terrain/les overlays.
   Ne pas relancer de requête à chaque frame pendant le chargement : `loadingSig`/`loadingSource`/AbortController gèrent
   l’annulation et la déduplication. Le budget ~300 tuiles donne z16 aux zooms rapprochés (~5 s de premier chargement,
@@ -122,7 +129,7 @@ data/                      généré, ignoré par Git
   La bascule `hdImagery` est découplée de `imagery` et des couches Données Québec.
 - **Détail vectoriel z12–z14** : `Renderer.detailRequestFor()` choisit z14 (≤ 5,5 km), z13 (≤ 14 km) ou z12 (≤ 30 km),
   avec une emprise carrée autour de la cible, élargie au rectangle visible si la vue est rasante et plafonnée à 81
-  tuiles (`data/cache/vector/z12..z14`). `DetailLayer` construit des rubans GPU (rues + ruisseaux) et des polygones d'eau
+  tuiles (`cache/detail/z12..z14` ; z6–z11 restent le cache de build `data/cache/vector`). `DetailLayer` construit des rubans GPU (rues + ruisseaux) et des polygones d'eau
   triangulés avec **earcut**, drapés sur le terrain. Quand `state.grhq` ou `state.lidar` est actif, les ruisseaux et
   polygones d'eau OSM détaillés sont masqués (les couches officielles peintes dans le shader du terrain priment) ; la
   voirie statique z11 n'est masquée que si le détail couvre toute la vue (`detailCoversView`). Les noms de rues et d'eau
@@ -138,6 +145,13 @@ data/                      généré, ignoré par Git
   garde-fous sans mesurer les FPS. Les noms d’eau du détail z12–z14 ne sont ajoutés qu’en dernier (ruisseaux locaux).
   Contrôles : `places/places`, `places/peaks` (« Montagnes et collines »), `hydrography/waterNames` (« Noms de lacs et
   rivières »). La toponymie OSM est complète pour ce qui est nommé dans OSM, pas la toponymie officielle du Québec.
+- **Cache local et fiche de lot** : tout le cache d’exécution est centralisé dans `cache/` (ou `HYPERMAP_CACHE_DIR`)
+  via `server/cache-store.mjs` : `overlays/`, `hd-tiles/`, `detail/`, `lots/`. `/api/cache/stats` alimente le panneau 💾
+  de la barre supérieure ; un badge hors-ligne suit `navigator.onLine`. `scripts/cache.mjs preload` lance un serveur
+  temporaire + Chrome headless et ouvre la vue demandée pour télécharger exactement les ressources du client (mêmes
+  emprises). En mode cadastre, un clic simple (sans glisser, détecté dans `endDrag`) appelle `callbacks.onMapClick` →
+  `AppUI.inspectLotAt` → `/api/cadastre/lot?lon&lat` (requête ArcGIS `query` ponctuelle, aire calculée depuis le
+  polygone, réponse mise en cache `cache/lots/`). La fiche affiche numéro de lot, aire m²/ha, point, OBJECTID et source.
 - **Permalien** : `src/core/permalink.ts` encode la caméra (`lon,lat,dist,yaw,pitch,immediate=1,exag`) et les réglages
   non par défaut ; `main.ts` synchronise l’URL toutes les 400 ms (`history.replaceState`, pas de nouvelle entrée
   d’historique) sauf en rotation automatique, et relit les paramètres au démarrage (source d’imagerie validée contre le
@@ -149,10 +163,10 @@ data/                      généré, ignoré par Git
   (zoom +/−, bascule 2D/3D, boussole) est piloté par `AppUI.updateMapControls()` depuis `setStats` ; ne pas réintroduire
   de boussole dessinée dans l'overlay.
 - **Libellés** : `BuiltinOverlay` réserve d'abord les zones de l'interface (barre latérale, topbar, contrôles, mini-carte,
-  HUD), puis place villes → sommets → bassins → routes/rues ; tout libellé qui chevaucherait un rectangle déjà réservé est
-  omis. Les noms de rues (z11) viennent de `vec.meta.roadLabels` (z10/z11) + `data/labels/streets.json` (z12) ; les
-  paliers secondaires/tertiaires s'ajoutent selon `frame.pose.distance`. L'état `roadNames` (défaut `true`) est exposé par
-  le contrôle « Noms de rues » du plugin `places`.
+  HUD), puis place villes/villages → montagnes/collines → lacs/rivières → bassins → routes/rues → rue locale du détail ;
+  tout libellé qui chevaucherait un rectangle déjà réservé est omis. Les noms de rues (z11) viennent de
+  `vec.meta.roadLabels` (z10/z11) + `data/labels/streets.json` (z12) ; les paliers secondaires/tertiaires s'ajoutent selon
+  `frame.pose.distance`. Contrôles : `roadNames`, `waterNames`, et toponymie via `manifest.toponyms`.
 - **HMPK** : format binaire maison `magic HMPK + version + jsonLen + binLen + JSON + sections alignées`.
   `scripts/lib/hmpk.mjs` (Node, copie) et `src/sources/hmpk.ts` (navigateur, vues sans copie) doivent rester cohérents.
   Les offsets de `readHmpk` sont relatifs à la vue `bytes`, pas au buffer sous-jacent.
@@ -184,21 +198,21 @@ Plugins externes fournis : `sunlight` (azimut/hauteur du soleil, ambiances), `gr
 
 ## Données
 
-Sources ouvertes, téléchargées avec cache dans `data/cache/` (ignoré) :
+Données de base dans `data/` (générées, ignorées) ; cache local d’exécution dans `cache/` (ignoré) :
 
 | Donnée | Source | Script | Sortie |
 |---|---|---|---|
 | MNT 8192×4096, z11 Terrarium | AWS Open Data / Mapzen | `scripts/data/build-dem.py` | `data/dem/height.f16`, `normal.bin`, `meta.json` |
-| Imagerie 8192×4096 (5 sources) | Esri World Imagery z10 ; EOX Sentinel-2 cloudless 2025/2020 z10 ; NASA GIBS MODIS Terra 2024-09-15 z9 ; USGS NAIP z10 | `scripts/data/build-imagery.py` (filtre par ids en argument) | `data/raster/imagery-<id>.jpg`, `imagery.json` |
+| Imagerie 8192×4096 (6 sources) | Google Satellite z10 ; Esri World Imagery z10 ; EOX Sentinel-2 cloudless 2025/2020 z10 ; NASA GIBS MODIS Terra 2024-09-15 z9 ; USGS NAIP z10 | `scripts/data/build-imagery.py` (filtre par ids en argument) | `data/raster/imagery-<id>.jpg`, `imagery.json` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
 | Noms de rues z12 | OpenFreeMap / OSM (tuiles z12 des localités) | `scripts/fetch-streets.mjs` | `data/labels/streets.json` (≈ 23 000 libellés) |
 | Toponymie complète | OpenStreetMap via Overpass API (lieux, montagnes/collines, lacs, rivières) | `scripts/fetch-toponyms.mjs` (cache `data/cache/toponyms/`) | `data/labels/toponyms.json` (10,3 Mo, listes pré-triées) |
 | Masque d'eau 8192×4096 | polygones eau OpenMapTiles z11 | `scripts/data/build-watermask.py` | `data/raster/water-mask.png` |
 | Bassins niveau 6 | HydroBASINS v1c (WWF/HydroSHEDS) | `scripts/data/build-basins.py`, `scripts/pack-basins.mjs` | `data/basins/*` |
 | Manifeste | orchestrateur | `scripts/build-data.mjs` | `data/manifest.json` |
-| Couches Données Québec (optionnelles) | Cadastre (ArcGIS REST, 2048 px, limites recolorées cyan), GRHQ WMS détaillé, lits LiDAR WMS | `server/overlay-proxy.mjs` à la demande (pas dans data:build) | cache `data/cache/overlays/` |
-| Imagerie HD à la demande | Tuiles natives Esri World Imagery (z19), EOX Sentinel-2 cloudless (z14) | `server/overlay-proxy.mjs` (`/api/imagery-tile/<source>/<z>/<x>/<y>`) | cache `data/cache/overlays/hd-tiles/<source>/<z>/` |
-| Détail vectoriel à la demande | OpenFreeMap / OpenMapTiles / OSM tuiles z12–z14 | `server/detail-proxy.mjs` (`/api/detail`) | cache partagé `data/cache/vector/z12..z14/` |
+| Couches Données Québec (optionnelles) | Cadastre (ArcGIS REST, 2048 px, limites recolorées cyan), GRHQ WMS détaillé, lits LiDAR WMS, fiche de lot ponctuelle | `server/overlay-proxy.mjs` à la demande (pas dans data:build) | cache `cache/overlays/`, `cache/lots/` |
+| Imagerie HD à la demande | Tuiles natives Google Satellite (z20), Esri World Imagery (z19), EOX Sentinel-2 cloudless (z14) | `server/overlay-proxy.mjs` (`/api/imagery-tile/<source>/<z>/<x>/<y>`) | cache `cache/hd-tiles/<source>/<z>/` |
+| Détail vectoriel à la demande | OpenFreeMap / OpenMapTiles / OSM tuiles z12–z14 | `server/detail-proxy.mjs` (`/api/detail`) | cache local `cache/detail/z12..z14/` |
 
 L'emprise et les résolutions se règlent dans `config/region.json` ; après modification, lancer `npm run data:build`.
 Le pipeline complet est idempotent grâce au cache de tuiles ; `npm run data:verify` contrôle dimensions, altitudes
@@ -206,12 +220,12 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 
 ## Tests et vérification
 
-- `npm test` : 33 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
+- `npm test` : 35 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
   OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, aspect en degrés, URL WMS/ArcGIS, HD et
-  tuiles natives ; permalien : encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 45 points
-  (WebGL2 matériel, 9 plugins / 29 contrôles, toponymie complète chargée et noms d’eau désactivables, 5 sources
-  d’imagerie + changement à chaud, couches Données Québec via le proxy, imagerie HD en tuiles natives z16 et découplée,
+  tuiles natives ; cache local : racine/env, sous-dossiers, statistiques ; permalien : encodage/lecture des réglages et
+  aller-retour).
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 49 points
+  (WebGL2 matériel, 9 plugins / 29 contrôles, toponymie complète chargée et noms d’eau désactivables, 6 sources d’imagerie dont Google et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic, couches Données Québec via le proxy, imagerie HD en tuiles natives z16 et découplée,
   test de pixels cadastre au-dessus du HD, détail z14 rues/ruisseaux/plans d’eau, priorité des villes sur les rues en
   détail z12, permalien (URL à jour + réouverture directe avec GRHQ), sonde, 6× par défaut, clic gauche = pan, clic
   droit = orbite, zoom vers le curseur, noms de villes/rues, boussole, zoom +/−, 2D/3D, préréglage Gaspésie, clavier,

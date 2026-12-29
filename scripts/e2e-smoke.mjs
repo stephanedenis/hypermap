@@ -82,7 +82,7 @@ try {
   check('9 plugins chargés (6 intégrés + 3 externes)', boot.plugins.length === 9 && boot.plugins.every((p) => p.endsWith(':loaded')), boot.plugins.join(', '));
   check('Contrôles générés par les plugins', boot.groups.length === 8 && boot.controls >= 29, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
-  check('Imagerie multi-sources (5) + couches optionnelles déclarées', boot.imagerySources.length === 5 && ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs'].every((id) => boot.imagerySources.includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar', `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')}`);
+  check('Imagerie multi-sources (6) + couches optionnelles déclarées', boot.imagerySources.length === 6 && ['google', 'esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs'].every((id) => boot.imagerySources.includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar', `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')}`);
   check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap'), boot.overlays.join(', '));
   check('Scène rendue (patches + triangles)', boot.patches > 50 && /M triangles/.test(boot.hud), boot.hud);
 
@@ -97,11 +97,25 @@ try {
   const waterOn = await page.evaluate(() => ({ state: window.hypermap.store.get('waterNames'), placed: window.hypermap.renderer.builtinOverlay.waterLabelsPlaced }));
   check('Noms de lacs et rivières désactivables et réactivables', waterOff.state === false && waterOff.placed === 0 && waterOn.state === true && waterOn.placed > 0, `désactivé : ${waterOff.placed} nom(s) ; réactivé : ${waterOn.placed} nom(s) d’eau`);
 
+  // Cache local dédié (cache/) : API de statistiques + panneau 💾.
+  const cacheApi = await (await fetch(`${BASE}/api/cache/stats`)).json();
+  const cacheApiOk = typeof cacheApi.root === 'string' && /cache/.test(cacheApi.root) && cacheApi.totalFiles > 0 && cacheApi.categories && typeof cacheApi.categories.overlays === 'object' && typeof cacheApi.note === 'string';
+  await page.locator('#btn-cache').click();
+  await page.waitForFunction(() => { const c = document.getElementById('cache-content'); return c && /fichier\(s\)/.test(c.textContent || ''); }, null, { timeout: 10000 }).catch(() => {});
+  const cachePanel = await page.evaluate(() => { const p = document.getElementById('cache-panel'); const c = document.getElementById('cache-content'); return { open: p && !p.classList.contains('hidden'), text: c?.textContent || '', path: c?.querySelector('.cache-path')?.textContent || '' }; });
+  await page.locator('#cache-close').click();
+  check('Cache local dédié (cache/) : statistiques et panneau', cacheApiOk && cachePanel.open && /fichier\(s\)/.test(cachePanel.text) && cachePanel.path.includes('cache'), cacheApiOk ? `${cacheApi.totalFiles} fichiers · ${(cacheApi.totalBytes / 1048576).toFixed(0)} Mo · ${cacheApi.root}` : 'API cache indisponible');
+  check('Panneau de cache et bouton 💾 fonctionnels', cachePanel.open && /fichier\(s\)/.test(cachePanel.text) && cachePanel.text.includes('cache:preload'), cachePanel.open ? cachePanel.path : 'panneau non ouvert');
+
   const imagerySelect = page.locator('[data-control="altimetry/imagerySource"] select');
   await imagerySelect.selectOption('s2cloudless-2025');
   await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 's2cloudless-2025', null, { timeout: 15000 }).catch(() => {});
   const imgSwap = await page.evaluate(() => ({ state: window.hypermap.store.get('imagerySource'), active: window.hypermap.renderer.terrain.currentImageryId, gl: window.hypermap.renderer.gl.getError(), cached: window.hypermap.renderer.terrain.hasImagery('s2cloudless-2025') }));
   check('Changement de source d’imagerie à chaud (Sentinel-2 cloudless 2025)', imgSwap.state === 's2cloudless-2025' && imgSwap.active === 's2cloudless-2025' && imgSwap.cached && imgSwap.gl === 0, `source active : ${imgSwap.active}`);
+  await imagerySelect.selectOption('google');
+  await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'google', null, { timeout: 15000 }).catch(() => {});
+  const gSwap = await page.evaluate(() => ({ active: window.hypermap.renderer.terrain.currentImageryId, cached: window.hypermap.renderer.terrain.hasImagery('google'), gl: window.hypermap.renderer.gl.getError() }));
+  check('Source Google Satellite disponible (mosaïque locale, HD z20)', gSwap.active === 'google' && gSwap.cached && gSwap.gl === 0, `source active : ${gSwap.active}`);
   await imagerySelect.selectOption('esri');
   await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'esri', null, { timeout: 8000 }).catch(() => {});
 
@@ -267,6 +281,12 @@ try {
   await page.waitForFunction(() => { const d = window.hypermap.renderer.detailStatus(); return (d.active && d.zoom === 14) || d.error; }, null, { timeout: 60000 }).catch(() => {});
   const det = await page.evaluate(() => { const hm = window.hypermap; return { ...hm.renderer.detailStatus(), gl: hm.renderer.gl.getError() }; });
   check('Rues locales, ruisseaux, plans d’eau et libellés détaillés actifs (z14)', det.active && det.zoom === 14 && det.roadLines > 500 && det.waterPolygons > 20 && det.labels > 50 && det.gl === 0, det.error ? `erreur : ${det.error}` : `${det.roadLines} rues, ${det.waterwayLines} cours d’eau, ${det.waterPolygons} plans d’eau, ${det.labels} libellés`);
+  // Fiche de lot cadastral : clic simple sur la carte en mode cadastre.
+  await page.mouse.click(820, 520);
+  await page.waitForFunction(() => { const c = document.getElementById('lot-card'); return c && !c.classList.contains('hidden') && c.dataset.found && c.dataset.found !== 'pending'; }, null, { timeout: 30000 }).catch(() => {});
+  const lotCard = await page.evaluate(() => { const c = document.getElementById('lot-card'); return { found: c?.dataset.found, number: document.getElementById('lot-number')?.textContent || '', text: document.getElementById('lot-content')?.textContent || '' }; });
+  check('Fiche de lot cadastral au clic (numéro et aire)', lotCard.found === 'true' && /Lot\s+\d/.test(lotCard.number) && /m²/.test(lotCard.text) && /ha/.test(lotCard.text), lotCard.found === 'true' ? lotCard.text.replace(/\s+/g, ' ').trim().slice(0, 140) : `état : ${lotCard.found}`);
+  await page.locator('#lot-close').click();
   // LiDAR : secteur couvert du Lac-Saint-Jean, zoom rapproché
   await page.goto(`${BASE}/?lon=-71.65&lat=48.42&dist=20&yaw=15&pitch=48&exag=8&immediate=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
@@ -278,7 +298,8 @@ try {
   await page.goto(`${BASE}/?lon=-71.26&lat=46.82&dist=16&yaw=0&pitch=50&exag=8&immediate=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
   await page.waitForFunction(() => { const d = window.hypermap.renderer.detailStatus(); return (d.active && d.zoom === 12 && d.labels > 0) || d.error; }, null, { timeout: 60000 }).catch(() => {});
-  await page.waitForTimeout(500);
+  await page.waitForFunction(() => { const h = window.hypermap.renderer.hdStatus(); return h.active || h.error; }, null, { timeout: 60000 }).catch(() => {});
+  await page.waitForTimeout(800);
   const labOn = await page.evaluate(() => { const hm = window.hypermap; const o = hm.renderer.builtinOverlay; return { cities: o.cityLabelsPlaced, roads: o.roadLabelsPlaced, detail: hm.renderer.detailStatus(), gl: hm.renderer.gl.getError() }; });
   await page.locator('[data-control="places/roadNames"] .ctrl-toggle').click();
   await page.waitForTimeout(450);

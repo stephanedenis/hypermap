@@ -5,6 +5,7 @@ import path from 'node:path';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { parseBBox } from './overlay-proxy.mjs';
+import { cacheDir } from './cache-store.mjs';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) hypermap/0.1 (relief map; local app)';
 const VALID_ZOOMS = new Set([12, 13, 14]);
@@ -47,7 +48,10 @@ function tileRange(bbox, z) {
 }
 
 async function ensureTile(root, z, x, y) {
-  const file = path.join(root, 'data/cache/vector', `z${z}`, `${x}_${y}.pbf`);
+  // Les tuiles z12–z14 sont des données à la demande → cache local hors-ligne (cache/detail) ; z6–z11 restent le cache de build.
+  const file = z >= 12
+    ? path.join(cacheDir(root, 'detail', `z${z}`), `${x}_${y}.pbf`)
+    : path.join(root, 'data/cache/vector', `z${z}`, `${x}_${y}.pbf`);
   if (fs.existsSync(file) && fs.statSync(file).size > 0) return { file, cached: true };
   const template = await getTemplate(root);
   const url = template.replace('{z}', z).replace('{x}', x).replace('{y}', y);

@@ -57,6 +57,13 @@ export class AppUI {
     $('mc-north').addEventListener('click', () => this.renderer.camera.setYaw(0));
     $('btn-reset').addEventListener('click', () => { this.renderer.resetView(); this.setActivePreset(this.manifest.camera.presets[0]?.id ?? null); });
     $('btn-link').addEventListener('click', () => void this.copyViewLink());
+    $('btn-cache').addEventListener('click', () => void this.toggleCachePanel());
+    $('cache-close').addEventListener('click', () => this.closeCachePanel());
+    $('cache-panel').addEventListener('click', (e) => { if (e.target === $('cache-panel')) this.closeCachePanel(); });
+    $('lot-close').addEventListener('click', () => this.hideLotCard());
+    window.addEventListener('online', () => this.updateOfflineBadge());
+    window.addEventListener('offline', () => { this.updateOfflineBadge(); this.toast('Connexion Internet perdue — le cache local est utilisé'); });
+    this.updateOfflineBadge();
     $('btn-shot').addEventListener('click', () => void this.saveScreenshot());
     $('btn-full').addEventListener('click', () => this.toggleFullscreen());
     $('btn-help').addEventListener('click', () => this.toggleHelp());
@@ -341,6 +348,93 @@ export class AppUI {
   toggleFullscreen(): void {
     if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => this.toast('Plein écran indisponible', 'error'));
     else void document.exitFullscreen?.();
+  }
+
+  private updateOfflineBadge(): void {
+    const badge = document.getElementById('offline-badge');
+    if (badge) badge.classList.toggle('hidden', navigator.onLine !== false);
+  }
+
+  private closeCachePanel(): void { $('cache-panel').classList.add('hidden'); }
+
+  private async toggleCachePanel(): Promise<void> {
+    const panel = $('cache-panel');
+    if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
+    panel.classList.remove('hidden');
+    await this.refreshCachePanel();
+  }
+
+  private async refreshCachePanel(): Promise<void> {
+    const content = $('cache-content');
+    content.innerHTML = '<p>Lecture du cache local…</p>';
+    try {
+      const res = await fetch('/api/cache/stats', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const stats = await res.json();
+      const fmtBytes = (b: number): string => {
+        if (!Number.isFinite(b) || b < 1024) return `${Math.round(b || 0)} o`;
+        if (b < 1048576) return `${(b / 1024).toFixed(1)} Ko`;
+        if (b < 1073741824) return `${(b / 1048576).toFixed(1)} Mo`;
+        return `${(b / 1073741824).toFixed(2)} Go`;
+      };
+      const rows = Object.entries(stats.categories || {}).sort((a, b) => (b[1] as any).bytes - (a[1] as any).bytes)
+        .map(([id, cat]: [string, any]) => `<tr><td>${escapeHtml(cat.label || id)}</td><td class="num">${formatNumberFr(cat.files)}</td><td class="num">${fmtBytes(cat.bytes)}</td></tr>`).join('');
+      const onlineText = navigator.onLine === false ? 'hors-ligne (cache local)' : 'en ligne';
+      content.innerHTML = `
+        <p>Le serveur local utilise un dossier de cache dédié pour toutes les données chargées à la demande (imagerie haute résolution, couches Données Québec, rues/eau détaillées, fiches de lots). Les données de base (MNT, imageries régionales, vecteurs, noms de rues, toponymie) restent locales dans <code class="cache-cmd">data/</code> : l’application fonctionne sans Internet pour la carte de base et pour toute zone déjà mise en cache.</p>
+        <div class="cache-path">${escapeHtml(stats.root || '')}</div>
+        <p><strong>État :</strong> ${onlineText} · <strong>${formatNumberFr(stats.totalFiles || 0)}</strong> fichier(s) · <strong>${fmtBytes(stats.totalBytes || 0)}</strong></p>
+        <table class="cache-table">
+          <thead><tr><th>Catégorie</th><th class="num">Fichiers</th><th class="num">Taille</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="3">Aucune donnée en cache pour le moment.</td></tr>'}</tbody>
+        </table>
+        <p class="cache-note">${escapeHtml(stats.note || '')}</p>
+        <p class="cache-note">Pour précharger une vue avant une panne Internet : <code class="cache-cmd">npm run cache:preload -- --url "&lt;permalink&gt;"</code> ou <code class="cache-cmd">npm run cache:preload -- --preset montreal --dist 10 --cadastre --grhq</code>. Le dossier peut être déplacé avec la variable <code class="cache-cmd">HYPERMAP_CACHE_DIR</code>.</p>`;
+    } catch (err) {
+      content.innerHTML = `<p class="lot-empty">Statistiques du cache indisponibles : ${escapeHtml((err as Error).message)}</p>`;
+    }
+  }
+
+  hideLotCard(): void { $('lot-card').classList.add('hidden'); }
+
+  /** Fiche d'information sur le lot cadastral au point cliqué (mode cadastre). */
+  async inspectLotAt(lon: number, lat: number): Promise<void> {
+    const card = $('lot-card');
+    const content = $('lot-content');
+    card.classList.remove('hidden');
+    card.dataset.found = 'pending';
+    content.innerHTML = `<div class="lot-eyebrow">Cadastre du Québec</div><div class="lot-number">Recherche du lot…</div><p class="lot-source">${lat.toFixed(5)}° N, ${Math.abs(lon).toFixed(5)}° O</p>`;
+    try {
+      const res = await fetch(`/api/cadastre/lot?lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}`, { cache: 'no-store' });
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try { const j = await res.json(); if (j?.error) detail = j.error; } catch { /* ignore */ }
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      if (!data.found || !data.lot) {
+        card.dataset.found = 'false';
+        content.innerHTML = `<div class="lot-eyebrow">Cadastre du Québec</div><div class="lot-number">Aucun lot</div><p class="lot-empty">Aucun lot rénové trouvé à ce point (le service cadastral couvre le Québec habité et le zoom maximal).</p><p class="lot-source">${lat.toFixed(5)}° N, ${Math.abs(lon).toFixed(5)}° O</p>`;
+        return;
+      }
+      const lot = data.lot;
+      card.dataset.found = 'true';
+      const area = lot.areaM2 != null ? `${formatNumberFr(Math.round(lot.areaM2))} m²` : '—';
+      const areaHa = lot.areaHa != null ? `${formatNumberFr(Math.round(lot.areaHa * 100) / 100)} ha` : '—';
+      content.innerHTML = `
+        <div class="lot-eyebrow">Cadastre du Québec · lot rénové</div>
+        <div class="lot-number" id="lot-number">Lot ${escapeHtml(String(lot.noLot ?? '—'))}</div>
+        <dl class="lot-grid">
+          <dt>Aire</dt><dd>${area}</dd>
+          <dt>Superficie</dt><dd>${areaHa}</dd>
+          <dt>Point cliqué</dt><dd>${Number(lot.lat).toFixed(5)}° N, ${Math.abs(Number(lot.lon)).toFixed(5)}° O</dd>
+          <dt>Clé interne</dt><dd>${escapeHtml(String(lot.objectId ?? '—'))}</dd>
+        </dl>
+        <p class="lot-source">${escapeHtml(lot.source || '© Gouvernement du Québec — Cadastre du Québec')} · mise en cache locale pour réouverture hors-ligne.</p>`;
+    } catch (err) {
+      card.dataset.found = 'error';
+      content.innerHTML = `<div class="lot-eyebrow">Cadastre du Québec</div><div class="lot-number">Fiche indisponible</div><p class="lot-empty">${escapeHtml((err as Error).message)}</p><p class="lot-source">La fiche de lot nécessite le service du gouvernement du Québec au premier clic (puis cache local).</p>`;
+    }
   }
 
   private async copyViewLink(): Promise<void> {

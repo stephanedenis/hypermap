@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { cacheDir, cacheStats } from './cache-store.mjs';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) hypermap/0.1 (relief map; local app)';
 const GRHQ_LAYERS = '1,2,3,4,5,6,7,9,10,11,12,13,14,17,18,19,20,21,22,23';
@@ -42,6 +43,10 @@ export const HD_IMAGERY_MAX_DISTANCE_KM = 140;
 
 // Tuiles natives Web Mercator pour l'imagerie à résolution maximale (maxZoom = zoom natif de la source).
 export const HD_TILE_SOURCES = {
+  google: {
+    maxZoom: 20, ext: 'jpg',
+    url: (z, x, y) => `https://mt1.google.com/vt/lyrs=s&x=${x}&y=${y}&z=${z}`,
+  },
   esri: {
     maxZoom: 19, ext: 'jpg',
     url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
@@ -58,7 +63,7 @@ export const HD_TILE_SOURCES = {
 
 export function hdImageryPublic() {
   return {
-    sources: Object.keys(HD_IMAGERY_SOURCES),
+    sources: Object.keys(HD_TILE_SOURCES),
     maxDistanceKm: HD_IMAGERY_MAX_DISTANCE_KM,
     tileSources: Object.fromEntries(Object.entries(HD_TILE_SOURCES).map(([id, t]) => [id, { maxZoom: t.maxZoom, tileSize: 256 }])),
   };
@@ -78,7 +83,7 @@ async function getHdTile(root, sourceId, z, x, y) {
   if (!source) return null;
   const url = buildHdTileUrl(sourceId, z, x, y);
   if (!url) return null;
-  const dir = path.join(root, 'data/cache/overlays/hd-tiles', sourceId, String(z));
+  const dir = cacheDir(root, 'hd-tiles', sourceId, String(z));
   const file = path.join(dir, `${x}_${y}.${source.ext}`);
   if (fs.existsSync(file) && fs.statSync(file).size > 0) return { buffer: fs.readFileSync(file), mime: 'image/jpeg', cached: true };
   const key = `tile:${sourceId}:${z}:${x}:${y}`;
@@ -193,7 +198,7 @@ const inFlight = new Map();
 
 async function getCachedImage(root, cacheName, url) {
   const key = crypto.createHash('sha1').update(url).digest('hex');
-  const dir = path.join(root, 'data/cache/overlays', cacheName);
+  const dir = cacheDir(root, 'overlays', cacheName);
   for (const [ext, mime] of [['png', 'image/png'], ['jpg', 'image/jpeg']]) {
     const cached = path.join(dir, `${key}.${ext}`);
     if (fs.existsSync(cached)) return { buffer: fs.readFileSync(cached), mime, cached: true };
@@ -241,6 +246,67 @@ export async function handleOverlayApi(req, res, urlObj, root) {
   };
   if (pathname === '/api/overlays/sources') {
     json(200, { sources: overlaySourcesPublic(), hdImagery: hdImageryPublic() });
+    return true;
+  }
+  if (pathname === '/api/cache/stats') {
+    json(200, { ...cacheStats(root), online: true });
+    return true;
+  }
+  if (pathname === '/api/cadastre/lot') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { json(405, { error: 'méthode non autorisée' }); return true; }
+    const lon = Number(urlObj.searchParams.get('lon')), lat = Number(urlObj.searchParams.get('lat'));
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) { json(400, { error: 'coordonnées invalides (lon, lat)' }); return true; }
+    const cacheKey = crypto.createHash('sha1').update(`lot:${lon.toFixed(5)},${lat.toFixed(5)}`).digest('hex');
+    const lotDir = cacheDir(root, 'lots');
+    const lotFile = path.join(lotDir, `${cacheKey}.json`);
+    if (fs.existsSync(lotFile)) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-HyperMap-Cache': 'hit', 'Access-Control-Allow-Origin': '*' });
+      res.end(fs.readFileSync(lotFile));
+      return true;
+    }
+    const base = 'https://geo.environnement.gouv.qc.ca/donnees/rest/services/Reference/Cadastre_allege/MapServer/0/query';
+    const params = new URLSearchParams({
+      geometry: `${lon},${lat}`, geometryType: 'esriGeometryPoint', inSR: '4326', spatialRel: 'esriSpatialRelIntersects',
+      outFields: 'NO_LOT,OBJECTID', returnGeometry: 'true', outSR: '4326', f: 'json', resultRecordCount: '3',
+    });
+    try {
+      const upstream = await fetch(`${base}?${params.toString()}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+      if (!upstream.ok) throw new Error(`amont HTTP ${upstream.status}`);
+      const data = await upstream.json();
+      const feature = Array.isArray(data.features) && data.features.length ? data.features[0] : null;
+      let lot = null;
+      if (feature) {
+        const attrs = feature.attributes || {};
+        const rings = feature.geometry?.rings || [];
+        const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110570;
+        let signed = 0;
+        for (const ring of rings) {
+          let a = 0;
+          for (let i = 0; i < ring.length; i++) {
+            const p = ring[i], q = ring[(i + 1) % ring.length];
+            const px = (p[0] - lon) * kx, py = (p[1] - lat) * ky;
+            const qx = (q[0] - lon) * kx, qy = (q[1] - lat) * ky;
+            a += px * qy - qx * py;
+          }
+          signed += a / 2;
+        }
+        const areaM2 = rings.length ? Math.abs(signed) : null;
+        lot = {
+          noLot: attrs.NO_LOT != null ? String(attrs.NO_LOT) : null,
+          objectId: attrs.OBJECTID ?? null,
+          areaM2, areaHa: areaM2 != null ? areaM2 / 10000 : null,
+          lon: Math.round(lon * 1e6) / 1e6, lat: Math.round(lat * 1e6) / 1e6,
+          source: '© Gouvernement du Québec — Cadastre du Québec (lots rénovés)',
+        };
+      }
+      const payload = Buffer.from(JSON.stringify({ found: Boolean(lot), lot }));
+      fs.writeFileSync(lotFile, payload);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': payload.length, 'Cache-Control': 'no-store', 'X-HyperMap-Cache': 'miss', 'Access-Control-Allow-Origin': '*' });
+      res.end(req.method === 'HEAD' ? undefined : payload);
+    } catch (err) {
+      console.warn(`[cadastre-lot] ${err.message}`);
+      json(502, { error: `fiche de lot indisponible : ${err.message}` });
+    }
     return true;
   }
   if (pathname.startsWith('/api/imagery-tile/')) {

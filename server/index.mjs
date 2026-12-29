@@ -121,7 +121,7 @@ function serveFile(req, res, file, { cacheControl = 'no-cache', allowGzip = fals
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
-  if (urlPath.startsWith('/api/overlay') || urlPath.startsWith('/api/imagery-hd') || urlPath.startsWith('/api/imagery-tile') || urlPath === '/api/detail') {
+  if (urlPath.startsWith('/api/overlay') || urlPath.startsWith('/api/imagery-hd') || urlPath.startsWith('/api/imagery-tile') || urlPath === '/api/detail' || urlPath.startsWith('/api/cache') || urlPath.startsWith('/api/cadastre')) {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const handler = urlPath === '/api/detail' ? handleDetailApi : handleOverlayApi;
     handler(req, res, urlObj, ROOT).catch((err) => {

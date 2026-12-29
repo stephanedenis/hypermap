@@ -15,10 +15,12 @@
 
         <header id="topbar">
           <div id="presets" class="chips" role="group" aria-label="Points de vue"></div>
+          <span id="offline-badge" class="offline-badge hidden" title="Aucune connexion Internet : les données de base et le cache local sont utilisés">Hors-ligne · cache local</span>
           <div class="top-actions">
             <button id="btn-rotate" class="icon-btn" title="Rotation automatique (Espace)" aria-pressed="false">⟳</button>
             <button id="btn-reset" class="icon-btn" title="Vue initiale (0)">⌂</button>
             <button id="btn-link" class="icon-btn" title="Copier le lien de la vue">🔗</button>
+            <button id="btn-cache" class="icon-btn" title="Cache local et mode hors-ligne">💾</button>
             <button id="btn-shot" class="icon-btn" title="Capture PNG">◉</button>
             <button id="btn-full" class="icon-btn" title="Plein écran (F)">⛶</button>
             <button id="btn-help" class="icon-btn" title="Aide et raccourcis (H)">?</button>
@@ -69,6 +71,19 @@
           <span id="probe-coords">Survolez la carte</span><span class="sep">·</span><span id="probe-elev">—</span><span class="sep">·</span><span id="probe-basin">—</span>
         </div>
         <div id="toast" role="status" aria-live="polite"></div>
+
+        <div id="lot-card" class="lot-card hidden" role="dialog" aria-label="Fiche de lot cadastral">
+          <button class="lot-close" id="lot-close" aria-label="Fermer la fiche">×</button>
+          <div id="lot-content"></div>
+        </div>
+
+        <div id="cache-panel" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="cache-title">
+          <div class="modal-card cache-card">
+            <button class="modal-close" id="cache-close" aria-label="Fermer">×</button>
+            <h2 id="cache-title">Cache local et mode hors-ligne</h2>
+            <div id="cache-content" class="cache-content">Chargement…</div>
+          </div>
+        </div>
 
         <div id="help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
           <div class="modal-card">

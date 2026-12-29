@@ -71,6 +71,16 @@
         "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
         "attribution": "USGS The National Map / NAIP (États-Unis) ; Esri World Imagery (reste de l'emprise)",
         "note": "Orthophotos NAIP américaines (USGS), complétées par Esri au Québec et au Canada."
+      },
+      {
+        "id": "google",
+        "name": "Google Satellite (usage local)",
+        "zoom": 10,
+        "cache": "google_imagery",
+        "url": "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+        "attribution": "Google, Airbus, Maxar, CNES/Airbus, CNES/Airbus DS, USGS, AeroGRID, IGN, GIS User Community",
+        "note": "Imagerie satellite Google à très haute résolution (tuiles natives jusqu’à z20). Usage local uniquement, soumis aux conditions Google Maps ; ne pas redistribuer.",
+        "fallback": "esri"
       }
     ]
   },

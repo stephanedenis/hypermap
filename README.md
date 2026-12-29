@@ -3,7 +3,7 @@
 **HyperMap** est une application locale de cartographie 3D en relief : elle affiche le sud du Québec et les provinces
 et États voisins (Ontario, Nouveau-Brunswick, Nouvelle-Écosse, Maine, New Hampshire, Vermont, New York…) dans un cadre
 rectangulaire navigable, avec un relief exagérable de **1× à 80×**, les plans d'eau, les rivières, les routes, les
-frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, **cinq sources d'imagerie satellite**,
+frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, **six sources d'imagerie satellite**,
 les **bassins versants** et des couches optionnelles **Données Québec** (Cadastre, GRHQ, lits d'écoulement LiDAR).
 
 Le moteur est écrit à la main en **WebGL2 + TypeScript**, sans framework de rendu ni dépendance runtime. Les données
@@ -65,7 +65,7 @@ nécessaire pour utiliser l'application.
 
 ## Démarrage rapide
 
-Les données locales (`data/`, ≈ 540 Mo) sont déjà présentes dans ce dossier de travail. Pour lancer l'application :
+Les données locales (`data/`, ≈ 550 Mo) sont déjà présentes dans ce dossier de travail. Pour lancer l'application :
 
 ```bash
 npm run build
@@ -97,10 +97,11 @@ dépendances npm si besoin, puis exécute `npm run data:build`. Prérequis : Nod
 `Pillow` et `requests`, accès réseau pour le premier téléchargement (tuiles MNT, imagerie, vecteurs, HydroBASINS).
 Compter quelques minutes au premier passage ; les tuiles sont ensuite mises en cache dans `data/cache/`.
 
-Étapes séparées : `npm run data:dem`, `data:imagery` (les 5 sources ; arguments possibles : `esri s2cloudless-2025`),
+Étapes séparées : `npm run data:dem`, `data:imagery` (les 6 sources ; arguments possibles : `google esri s2cloudless-2025`),
 `data:vectors`, `data:streets` (noms de rues z12), `data:watermask`, `data:basins`, `data:manifest`, `data:verify`.
-Le premier build télécharge aussi les tuiles EOX (2 × 1 749), GIBS (~460) et USGS (1 749), soit quelques minutes
-supplémentaires, puis les mises en cache.
+Le premier build télécharge aussi les tuiles Google (1 749), EOX (2 × 1 749), GIBS (~460) et USGS (1 749), soit quelques
+minutes supplémentaires, puis les mises en cache. Les données à la demande (imagerie HD, couches Données Québec, rues/eau
+détaillées) sont conservées séparément dans le dossier **`cache/`** (voir [Cache local et mode hors-ligne](#cache-local-et-mode-hors-ligne)).
 
 ## Utilisation
 
@@ -144,40 +145,43 @@ bassins ensuite, puis noms de routes. Les grands axes (z10/z11) apparaissent en 
 rues secondaires puis tertiaires issues des tuiles z12 s'ajoutent, en privilégiant les rues locales. L'option
 **Noms de rues** du groupe *Repères* masque ou réaffiche ces libellés sans toucher aux noms de villes.
 
-### Imagerie satellite : cinq sources
+### Imagerie satellite : six sources
 
-Le sélecteur **Source d’imagerie** (groupe *Altimétrie*) commute entre cinq mosaïques locales construites par
+Le sélecteur **Source d’imagerie** (groupe *Altimétrie*) commute entre six mosaïques locales construites par
 `npm run data:imagery` ; la bascule est instantanée une fois la texture chargée (cache GPU par source). Pour voir
 l’imagerie seule, désactiver *Teinte altimétrique* et *Bassins versants*.
 
 | Source | Mosaïque | Résolution / particularité | Attribution et conditions |
 |---|---|---|---|
+| **Google Satellite** *(usage local uniquement)* | z10, 1 749 tuiles | Très haute résolution ; tuiles natives disponibles jusqu’à **z20** (~0,1 m/px) en HD, y compris en zone rurale | Google, Airbus, Maxar, CNES/Airbus, USGS, AeroGRID, IGN — conditions Google Maps ; téléchargement/cache local uniquement, ne pas redistribuer |
 | **Esri World Imagery** (défaut) | z10, 1 749 tuiles | Très haute résolution, imagerie commerciale | Esri, Maxar, Earthstar Geographics, and the GIS User Community — conditions Esri |
 | **Sentinel-2 cloudless 2025** (EOX) | z10, 1 749 tuiles | 10 m, sans nuages, millésime 2025 ; tuiles sans données complétées par Esri | Sentinel-2 cloudless 2025 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025) — CC BY-NC-SA 4.0 (usage non commercial ; licence commerciale auprès d’EOX) |
 | **Sentinel-2 cloudless 2020** (EOX) | z10, 1 749 tuiles | 10 m, sans nuages, millésime 2020 ; évolution pluriannuelle | Sentinel-2 cloudless 2020 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020) — CC BY-NC-SA 4.0 |
 | **NASA GIBS — MODIS Terra (2024-09-15)** | z9, ~460 tuiles | ~250–500 m, image quotidienne d’une journée claire (nuages résiduels, aspect naturel) | NASA EOSDIS GIBS — MODIS Terra Corrected Reflectance True Color, 2024-09-15 |
 | **USGS NAIP (États-Unis) + repli Esri** | z10, 1 749 tuiles | Orthophotos NAIP côté américain ; Esri au Québec/Canada (1 436 tuiles de repli) | USGS The National Map / NAIP ; Esri World Imagery ailleurs |
 
-Les cinq fichiers `data/raster/imagery-<id>.jpg` (36 Mo au total) et `imagery.json` décrivent les sources ; le manifeste
+Les six fichiers `data/raster/imagery-<id>.jpg` (46 Mo au total) et `imagery.json` décrivent les sources ; le manifeste
 et le pied de page reprennent les attributions.
 
 **Imagerie à résolution maximale (tuiles natives).** Dès que la caméra est à ≤ 140 km et que « Imagerie haute
 résolution » est activée, le client télécharge les **tuiles natives Web Mercator** de la source via le proxy local
-(`/api/imagery-tile/<source>/<z>/<x>/<y>`, cache disque `data/cache/overlays/hd-tiles/<source>/<z>/`), les assemble dans
-un canvas puis les dresse sur le relief :
-- **Esri World Imagery** : tuiles jusqu’à **z19** (~0,3 m/px au Québec, 256 px/tuile) ;
+(`/api/imagery-tile/<source>/<z>/<x>/<y>`, cache local `cache/hd-tiles/<source>/<z>/`), les assemble dans un canvas puis
+les dresse sur le relief :
+- **Google Satellite** : tuiles natives jusqu’à **z20** (~0,1 m/px au Québec ; données réelles même en zone rurale) ;
+- **Esri World Imagery** : tuiles jusqu’à **z19** (~0,2 m/px ; z19 peut être vide/upsamplé hors des grands centres) ;
 - **Sentinel-2 cloudless 2020 / 2025** : tuiles EOX jusqu’à **z14** (~6,7 m/px au Québec, natif 10 m) ;
 - **NASA GIBS** et **USGS NAIP** n’ont pas de tuiles HD : ils utilisent la mosaïque régionale 8192×4096.
 
 Le zoom de mosaïque est choisi **le plus élevé possible** pour l’emprise visible (18 % de marge) dans un budget de
-**320 tuiles et 6144 px** par côté (ex. : z16, ~300 tuiles, mosaïque ~5600×3500 px à 4 km de distance). Le temps de
-chargement du premier affichage d’une zone est de quelques secondes (progression dans les journaux du HUD/console), puis
-les tuiles sont servies par le cache disque et le cache navigateur. La mosaïque est en Web Mercator : le shader convertit
-la latitude équirectangulaire en ordonnée Mercator (`uHdMerc`, `uLatRange`) pour un alignement exact avec le MNT, le
-cadastre et la GRHQ. La bascule « Imagerie haute résolution » du groupe *Altimétrie* est indépendante de la source, du
-cadastre et des couches hydrographiques : on peut comparer l’imagerie régionale et le HD, ou désactiver le HD tout en
-gardant le cadastre affiché. L’endpoint `/api/imagery-hd/<source>` (export EPSG:4326) reste disponible pour compatibilité
-et tests, mais n’est plus utilisé par le client.
+**320 tuiles et 6144 px** par côté (ex. : z16, ~300 tuiles, mosaïque ~5600×3500 px à 4 km de distance, soit une
+résolution égale ou supérieure à celle de l’écran). Pour des images plus précises que la mosaïque Esri régionale
+(surtout en zone rurale), choisir **Google Satellite** comme source d’imagerie. Le temps de chargement du premier
+affichage d’une zone est de quelques secondes, puis les tuiles sont servies par le cache local `cache/hd-tiles/` et le
+cache navigateur (et donc disponibles hors-ligne ; voir `npm run cache:preload`). La mosaïque est en Web Mercator : le
+shader convertit la latitude équirectangulaire en ordonnée Mercator (`uHdMerc`, `uLatRange`) pour un alignement exact
+avec le MNT, le cadastre et la GRHQ. La bascule « Imagerie haute résolution » du groupe *Altimétrie* est indépendante de
+la source, du cadastre et des couches hydrographiques. L’endpoint `/api/imagery-hd/<source>` (export EPSG:4326) reste
+disponible pour compatibilité et tests, mais n’est plus utilisé par le client.
 
 ![Sentinel-2 cloudless 2025 sans teinte hypsométrique](docs/screenshots/imagerie-sentinel2.jpg)
 
@@ -186,8 +190,9 @@ et tests, mais n’est plus utilisé par le client.
 Le plugin intégré **Données Québec (optionnel)** ajoute trois couches désactivées par défaut, avec activation et opacité
 réglables. Contrairement au reste de l’application, elles sont chargées **à la demande depuis les services en ligne du
 gouvernement du Québec** : le navigateur appelle le proxy local (`/api/overlay/<id>?bbox=...`), qui construit la requête
-WMS/ArcGIS, met l’image en cache dans `data/cache/overlays/` et la renvoie. Une connexion Internet est donc requise au
-premier affichage de chaque zone ; les affichages suivants sont servis par le cache local.
+WMS/ArcGIS, met l’image en cache dans `cache/overlays/` et la renvoie. Une connexion Internet est donc requise au
+premier affichage de chaque zone ; les affichages suivants sont servis par le cache local (et fonctionnent donc
+hors-ligne).
 
 | Couche | Service source | Échelle d’affichage | Remarques |
 |---|---|---|---|
@@ -216,6 +221,13 @@ z12–z14 autour de la cible via `/api/detail?z=…&bbox=…` :
   couches Données Québec sont dessinées au-dessus de l’imagerie HD et le cadastre reste visible par-dessus (test de
   pixels e2e) ; pour une hydrographie officielle alignée au cadastre, activer GRHQ (qui masque les plans d’eau OSM) ;
 - les villes et villages sont toujours placés avant les noms de rues et d’eau, qui ne prennent que l’espace libre.
+
+**Fiche de lot cadastrale.** En mode Cadastre, un **clic simple** sur la carte (sans glisser) interroge le service
+cadastral par point (`/api/cadastre/lot?lon=…&lat=…`, requête `query` ArcGIS au point) et ouvre une fiche flottante :
+**numéro de lot** (`NO_LOT`), **aire** calculée depuis le polygone (m² et ha), point cliqué, clé interne (`OBJECTID`) et
+source (© Gouvernement du Québec). La réponse est mise en cache dans `cache/lots/` pour être rouverte hors-ligne. Si
+aucun lot n’est trouvé (hors Québec habité, zoom insuffisant) ou si le service est injoignable au premier clic, la fiche
+l’indique sans bloquer la carte.
 
 L’image est drapée sur le terrain par le shader (rectangles UV, échantillonnage RGBA, mipmaps) : elle suit le relief,
 l’exagération, l’eau et l’imagerie, sans géométrie supplémentaire. Les couches restent optionnelles et n’ont aucun coût
@@ -249,6 +261,36 @@ Affichage progressif et performance :
 - chaque famille a un plafond de placement et de tentatives (ex. 220 villes, 140 montagnes, 180 noms d’eau) pour
   préserver 60 FPS ; les libellés en conflit sont omis et réapparaissent en zoomant/déplaçant la vue ; ils sont
   désactivables par les contrôles « Villes et villages », « Montagnes et collines » et « Noms de lacs et rivières ».
+
+### Cache local et mode hors-ligne
+
+HyperMap est conçue pour un **usage local autonome**. Deux dossiers sont ignorés par Git et générés localement :
+
+| Dossier | Contenu | Rôle |
+|---|---|---|
+| **`data/`** | MNT, 6 mosaïques d’imagerie, vecteurs z6–z11, masque d’eau, bassins, noms de rues, toponymie (10,3 Mo), manifeste | **Données de base entièrement locales** : la carte, le relief, les frontières, les villes/villages, les montagnes/collines, les lacs/rivières et les noms de rues fonctionnent **sans Internet** |
+| **`cache/`** | `hd-tiles/` (Google/Esri/Sentinel-2), `overlays/` (Cadastre, GRHQ, LiDAR), `detail/` (tuiles z12–z14), `lots/` (fiches de lots) | **Cache local à la demande** : tout ce qui est consulté une fois est conservé sur disque et re-servi sans Internet ; dossier surchargeable par `HYPERMAP_CACHE_DIR` |
+
+Le dossier `cache/` est créé automatiquement par le serveur (proxy d’overlays, tuiles HD, détail, fiches de lots) ;
+l’interface n’a plus besoin du réseau pour les données de base, et les couches optionnelles/détail/HD fonctionnent
+hors-ligne pour les zones déjà consultées ou préchargées. Un clic sur le bouton **💾** de la barre supérieure ouvre le
+panneau **Cache local et mode hors-ligne** (chemin, taille, nombre de fichiers par catégorie, état en ligne/hors-ligne) ;
+un badge **« Hors-ligne · cache local »** apparaît automatiquement quand le navigateur perd la connexion.
+
+Outils en ligne de commande :
+
+```bash
+npm run cache:stats                                      # taille et fichiers par catégorie
+npm run cache:preload -- --preset montreal --dist 6 --cadastre   # précharge une vue (HD + détail + couches)
+npm run cache:preload -- --url "http://127.0.0.1:4173/?lon=-73.575&lat=45.507&dist=4.2&pitch=62&immediate=1&cadastre=1&grhq=1"
+npm run cache:clear -- --yes                             # vide le cache local
+```
+
+`cache:preload` pilote le vrai client dans Chrome headless (même code que l’application) pour télécharger exactement les
+tuiles, images de couches et plans d’eau nécessaires à la vue, puis les écrire dans `cache/`. Un permalien
+(`--url`) préchargé peut ensuite être rouvert **sans Internet** (le serveur local et `data/` restent nécessaires ;
+`cache/` peut être copié/sauvegardé avec `data/` pour un poste hors-ligne). Les échecs réseau amont sont signalés
+proprement (toasts) sans bloquer la carte de base ; les réponses déjà en cache restent prioritaires.
 
 ### Paramètres d'URL
 
@@ -287,7 +329,7 @@ http://127.0.0.1:4173/?lon=-71.245&lat=46.825&dist=4.2&yaw=0&pitch=89&immediate=
 │   ├─ TerrainLayer   MNT R16F + normales RG8 + imageries multi-sources + bassins     │
 │   │                 + masque d'eau + 3 overlays WMS/ArcGIS ; quadtree LOD 48×48    │
 │   ├─ DynamicOverlayLayer  images Cadastre/GRHQ/LiDAR via /api/overlay, cache local │
-│   ├─ HdImageryLayer      tuiles natives HD Esri/EOX via /api/imagery-tile (≤ 140 km)│
+│   ├─ HdImageryLayer      tuiles natives HD Google/Esri/EOX via /api/imagery-tile   │
 │   ├─ DetailLayer         rues locales/ruisseaux/plans d'eau z12–z14 via /api/detail│
 │   ├─ VectorLayer    rivières / routes / frontières en rubans GPU par zoom          │
 │   ├─ BasinLayer     contours des bassins densifiés                                 │
@@ -388,7 +430,7 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Donnée | Source | Traitement | Sortie |
 |---|---|---|---|
 | Relief | Terrain Tiles (Terrarium) z11, AWS Open Data / Mapzen — 6 784 tuiles | Mosaïque, rééchantillonnage bilinéaire, normales RG8, float16 | `data/dem/height.f16` (67 Mo), `normal.bin` (67 Mo), `meta.json` |
-| Imagerie (5 sources) | Esri World Imagery z10, EOX Sentinel-2 cloudless 2025 et 2020 z10, NASA GIBS MODIS Terra 2024-09-15 z9, USGS NAIP z10 | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud, repli Esri pour les tuiles sans données | `data/raster/imagery-<id>.jpg` (5 fichiers, 36 Mo), `imagery.json` (8192×4096) |
+| Imagerie (6 sources) | Google Satellite z10, Esri World Imagery z10, EOX Sentinel-2 cloudless 2025 et 2020 z10, NASA GIBS MODIS Terra 2024-09-15 z9, USGS NAIP z10 | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud, repli Esri pour les tuiles sans données | `data/raster/imagery-<id>.jpg` (6 fichiers, 46 Mo), `imagery.json` (8192×4096) |
 | Vecteurs | OpenFreeMap / OpenMapTiles / OpenStreetMap, z6 à z11 | Découpage MVT, simplification Douglas-Peucker (0,1 km à z11 pour l'eau), filtrage des petits plans d'eau, rubans, lieux, sommets, noms de routes (z10/z11) | `data/vectors/z6..z11.hmpk` (2,9 Mo à 190 Mo) |
 | Noms de rues | OpenFreeMap / OpenStreetMap, tuiles z12 des zones habitées | 15 860 tuiles z12 (parents z11 avec localité), extraction des classes carrossables hors jonctions/tunnels, dédoublonnage | `data/labels/streets.json` (23 367 libellés, 1,6 Mo) |
 | Toponymie complète | OpenStreetMap via Overpass API (villes/villages, montagnes/collines, lacs, rivières) | Requêtes Overpass en cache `data/cache/toponyms/`, dédoublonnage, tri de priorité, altitude MNT complémentaire | `data/labels/toponyms.json` (10,3 Mo : 13 457 lieux, 8 797 montagnes/collines, 71 242 libellés d’eau) |
@@ -398,7 +440,7 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 
 Les **couches optionnelles Données Québec** ne sont pas préconstruites : elles sont interrogées à la demande via
 `server/overlay-proxy.mjs` (Cadastre ArcGIS export, GRHQ WMS détaillé, LiDAR WMS) et mises en cache dans
-`data/cache/overlays/` (ignoré par Git).
+`cache/overlays/` (ignoré par Git), avec les fiches de lots dans `cache/lots/`.
 
 Le MNT conserve les altitudes du sud du Québec jusqu'au mont Washington (1 917 m OSM / 1 908 m dans le MNT) ; les
 contrôles de vérification incluent le mont Jacques-Cartier (1 182 m au maillage), le mont Tremblant (926 m), Québec
@@ -457,15 +499,16 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 33 tests unitaires Vitest
+npm test             # 35 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 45 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 49 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 9 plugins (28 contrôles), des 23 367 noms de rues et des
-5 sources d’imagerie, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 9 plugins (29 contrôles), des 23 367 noms de rues, des
+6 sources d’imagerie (dont Google Satellite), du cache local (`/api/cache/stats` + panneau 💾) et de la fiche de lot
+cadastral au clic, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
 clic droit = orbite, zoom vers le curseur, apparition sans chevauchement des noms de villes et de rues, **priorité des
 villes/villages sur les noms de rues**, option « Noms de rues » désactivable, préréglage Gaspésie avec bascule z11,
 boussole, boutons + / −, bascule 2D/3D, clavier, contrôles des plugins, exagération 60×, export PNG téléchargé, API et
@@ -494,6 +537,14 @@ directe de la même vue avec la GRHQ active)**, résolution adaptative en 4K et 
   160) ; les autres affichent leur identifiant HYBAS dans la sonde.
 - **Ombres** : l'ombrage est directionnel (normales + occlusion de vallée) sans shadow mapping ; les ombres portées
   géométriques ne sont pas simulées.
+- **Imagerie Google Satellite** : ajoutée comme source pour un **usage local uniquement** (tuiles natives jusqu’à z20,
+  meilleure précision en zone rurale que la mosaïque Esri) ; elle reste soumise aux conditions d’utilisation Google Maps
+  (pas de redistribution, pas de service public). Les autres sources gardent leurs licences propres.
+- **Cache local et hors-ligne** : `cache/` ne contient que les zones déjà consultées ou préchargées ; une panne Internet
+  laisse la carte de base entièrement fonctionnelle, mais les couches optionnelles/HD/détail hors cache et les nouvelles
+  fiches de lots ne peuvent pas être téléchargées. Le préchargement (`npm run cache:preload`) est la façon de préparer
+  une vue pour le hors-ligne ; le dossier est surchargeable par `HYPERMAP_CACHE_DIR`. La fiche de lot dépend du service
+  cadastral au premier clic (puis cache `cache/lots/`).
 - **Imagerie multi-sources** : Esri World Imagery, Sentinel-2 cloudless 2020/2025 (EOX, CC BY-NC-SA 4.0, usage non
   commercial ; licence commerciale requise auprès d’EOX pour un usage commercial), NASA GIBS (MODIS Terra, image
   quotidienne du 2024-09-15 avec nuages résiduels) et USGS NAIP (États-Unis seulement, repli Esri ailleurs). Les
@@ -517,8 +568,8 @@ directe de la même vue avec la GRHQ active)**, résolution adaptative en 4K et 
   8192×4096 reste approximatif au-delà de 30 km ; les polygones d’eau détaillés ne couvrent que l’emprise de détail
   autour de la cible. L’imagerie HD en tuiles natives n’est disponible que pour Esri (z19) et Sentinel-2 cloudless (z14),
   pas GIBS ni USGS ; à ≤ 140 km, avec un budget de 320 tuiles / 6144 px par mosaïque et quelques secondes de chargement
-  au premier affichage d’une zone (ensuite cache disque/navigateur). Les tuiles Esri z20 ne sont pas garanties (non
-  natives) : le zoom maximal utilisé est z19. Malgré l’alignement géométrique exact des couches, l’imagerie Esri et le
+  au premier affichage d’une zone (ensuite cache local/navigateur). Les tuiles Esri z20 ne sont pas garanties (non
+  natives) : le zoom maximal utilisé est z19 ; Google Satellite monte jusqu’à z20. Malgré l’alignement géométrique exact des couches, l’imagerie Esri et le
   cadastre officiel peuvent présenter de légers écarts de géoréférencement propres aux sources ; la GRHQ et le cadastre,
   issus du même référentiel gouvernemental, sont cohérents entre eux.
   Le MNT Terrarium, les vecteurs OSM/OpenMapTiles, EOX, NASA, USGS, Esri et HydroBASINS ont leurs licences propres.
@@ -539,8 +590,9 @@ Structure du dépôt :
 src/            application TypeScript (WebGL2, plugins, UI)
 plugins/        plugins externes chargés à chaud
 config/         emprise, préréglages, palette et noms des bassins
-scripts/        pipeline de données, tests e2e, benchmark, captures
-server/         serveur local de production + overlay-proxy.mjs (WMS/ArcGIS + tuiles HD) et detail-proxy.mjs (tuiles z12–z14)
+scripts/        pipeline de données, cache.mjs (stats/préchargement), tests e2e, benchmark, captures
+server/         serveur local + overlay-proxy.mjs (WMS/ArcGIS + tuiles HD + fiche lot), detail-proxy.mjs, cache-store.mjs
+cache/          cache local hors-ligne (tuiles HD, couches DQ, détail, lots) — ignoré par Git
 tests/          tests unitaires Vitest
 docs/           captures d'écran
 AGENTS.md       instructions agents / mémoire du workspace DSH
@@ -549,6 +601,8 @@ AGENTS.md       instructions agents / mémoire du workspace DSH
 ## Sources, attributions et licences des données
 
 - **Relief** : Terrain Tiles (Terrarium) — AWS Open Data / Mapzen, dérivés de plusieurs jeux d'altitude ouverts.
+- **Imagerie Google Satellite** : Google, Airbus, Maxar, CNES/Airbus, CNES/Airbus DS, USGS, AeroGRID, IGN, GIS User
+  Community — téléchargée et mise en cache localement pour un usage local uniquement, selon les conditions Google Maps.
 - **Imagerie** : Esri, Maxar, Earthstar Geographics, and the GIS User Community (Esri World Imagery) ; Sentinel-2
   cloudless 2020 et 2025 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020/2025, CC BY-NC-SA
   4.0) ; NASA EOSDIS GIBS (MODIS Terra Corrected Reflectance True Color, 2024-09-15) ; USGS The National Map / NAIP.
