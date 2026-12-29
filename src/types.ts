@@ -19,6 +19,8 @@ export interface Manifest {
   imagery: { width: number; height: number; defaultSource: string; sources: ImagerySource[] } | null;
   water: { maskUrl: string; width: number; height: number; zoom: number; bytes: number; polygonCount: number } | null;
   streets: { url: string; bytes: number; count: number; sourceZoom: number; labelZoom: number; classes: string[] } | null;
+  railways?: { url: string; bytes: number; lines: number; points?: number; attribution: string } | null;
+  powerLines?: { url: string; bytes: number; lines: number; minorLines?: number; points?: number; attribution: string } | null;
   toponyms: { url: string; bytes: number; count: number; counts: ToponymCounts; source?: string } | null;
   vectors: { url: string; attribution: string; zooms: VectorZoomSummary[] };
   basins: { url: string; metaUrl: string; textureUrl: string; bytes: number; level: number; attribution: string; basinCount: number; labelCount: number } | null;
@@ -48,6 +50,10 @@ export interface AppState {
   peaks: boolean;
   roadNames: boolean;
   waterNames: boolean;
+  railways: boolean;
+  powerLines: boolean;
+  paths: boolean;
+  buildings3d: boolean;
   sunAzimuth: number;
   sunElevation: number;
   autoRotate: boolean;
@@ -79,6 +85,10 @@ export const DEFAULT_STATE: AppState = {
   peaks: true,
   roadNames: true,
   waterNames: true,
+  railways: true,
+  powerLines: true,
+  paths: true,
+  buildings3d: true,
   sunAzimuth: 315,
   sunElevation: 38,
   autoRotate: false,

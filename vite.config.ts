@@ -4,6 +4,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { handleOverlayApi } from './server/overlay-proxy.mjs';
 import { handleDetailApi } from './server/detail-proxy.mjs';
 import { handleSearchApi } from './server/search-proxy.mjs';
+import { handleGevApi } from './server/gev-proxy.mjs';
 
 const ROOT = import.meta.dirname;
 
@@ -57,8 +58,9 @@ function overlayProxyApi(): Plugin {
     const url = req.url || '/';
     const isDetail = url.startsWith('/api/detail');
     const isSearch = url.startsWith('/api/search');
-    if (!url.startsWith('/api/overlay') && !url.startsWith('/api/imagery-hd') && !url.startsWith('/api/imagery-tile') && !isDetail && !isSearch && !url.startsWith('/api/cache') && !url.startsWith('/api/cadastre')) return next();
-    const handler = isDetail ? handleDetailApi : isSearch ? handleSearchApi : handleOverlayApi;
+    const isGev = url.startsWith('/api/gev/');
+    if (!url.startsWith('/api/overlay') && !url.startsWith('/api/imagery-hd') && !url.startsWith('/api/imagery-tile') && !isDetail && !isSearch && !isGev && !url.startsWith('/api/cache') && !url.startsWith('/api/cadastre')) return next();
+    const handler = isDetail ? handleDetailApi : isSearch ? handleSearchApi : isGev ? handleGevApi : handleOverlayApi;
     handler(req, res, new URL(url, 'http://localhost'), ROOT).catch((err: Error) => {
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: err.message }));

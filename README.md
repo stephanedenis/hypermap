@@ -10,7 +10,7 @@
 **HyperMap** est une application locale de cartographie 3D en relief : elle affiche le sud du Québec et les provinces
 et États voisins (Ontario, Nouveau-Brunswick, Nouvelle-Écosse, Maine, New Hampshire, Vermont, New York…) dans un cadre
 rectangulaire navigable, avec un relief exagérable de **1× à 80×**, les plans d'eau, les rivières, les routes, les
-frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, **cinq sources d'imagerie satellite (+ Google Satellite en opt-in local)**,
+frontières, les villes, les sommets, les courbes de niveau, la teinte altimétrique, **cinq sources d'imagerie satellite (+ Google Satellite en opt-in local)**, **chemins de fer, lignes électriques, sentiers et bâtiments 3D**, le plugin **God's Eye View** (vols, séismes, satellites, feux, infrastructures) et son registre de licences,
 les **bassins versants** et des couches optionnelles **Données Québec** (Cadastre, GRHQ, lits d'écoulement LiDAR).
 
 Le moteur est écrit à la main en **WebGL2 + TypeScript**, sans framework de rendu ni dépendance runtime. Les données
@@ -66,7 +66,7 @@ nécessaire pour utiliser l'application.
   commandes, sources et points de vue.
 - **Plugins** : architecture inspirée de l'approche « couches + sources + providers » de `gods-eye-view`, adaptée à un
   moteur local. Six plugins intégrés et trois plugins externes chargés à chaud depuis `plugins/` sans recompilation
-  (29 contrôles, 8 groupes), un champ de recherche intelligente.
+  (44 contrôles, 10 groupes), un champ de recherche intelligente.
 - **Performance** : 60 images/s en 1080p et 1440p sur la Quadro RTX 5000 de la station, 4K avec résolution interne
   adaptative (voir [Performances](#performances)), rendu 2D natif superposé, aucune bibliothèque tierce dans le bundle.
 
@@ -375,6 +375,7 @@ http://127.0.0.1:4173/?lon=-71.245&lat=46.825&dist=4.2&yaw=0&pitch=89&immediate=
 │   │                 + masque d'eau + 3 overlays WMS/ArcGIS ; quadtree LOD 48×48    │
 │   ├─ DynamicOverlayLayer  images Cadastre/GRHQ/LiDAR via /api/overlay, cache local │
 │   ├─ HdImageryLayer      tuiles natives HD Google/Esri/EOX via /api/imagery-tile   │
+│   ├─ NetworksLayer       rails régionaux + lignes électriques drapés sur le relief │
 │   ├─ DetailLayer         rues locales/ruisseaux/plans d'eau z12–z14 via /api/detail│
 │   ├─ VectorLayer    rivières / routes / frontières en rubans GPU par zoom          │
 │   ├─ BasinLayer     contours des bassins densifiés                                 │
@@ -547,13 +548,14 @@ reproductible.
 npm test             # 38 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 51 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 53 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 9 plugins (29 contrôles), des 23 367 noms de rues, des
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 11 plugins (10 groupes, 44 contrôles), des 23 367 noms de rues, des
 5 sources d’imagerie (+ Google opt-in si construit), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
-lot cadastral au clic et de la recherche intelligente (suggestions locales, sélection avec repère et caméra), exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
+lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
+⚖ de licences/fonctionnalités, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
 clic droit = orbite, zoom vers le curseur, apparition sans chevauchement des noms de villes et de rues, **priorité des
 villes/villages sur les noms de rues**, option « Noms de rues » désactivable, préréglage Gaspésie avec bascule z11,
 boussole, boutons + / −, bascule 2D/3D, clavier, contrôles des plugins, exagération 60×, export PNG téléchargé, API et
@@ -655,6 +657,8 @@ Le dépôt GitHub est **public** pour partager le code, mais il ne contient **au
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Attributions, licences et conditions de toutes les données/services tiers (OSM ODbL, Nominatim, Esri, Google opt-in, EOX CC BY-NC-SA, NASA, USGS, Données Québec, HydroBASINS, bibliothèques) |
 | [`SECURITY.md`](SECURITY.md) | Modèle de sécurité du serveur local, signalement privé des vulnérabilités, usage responsable |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Règles de contribution : pas de données/secrets dans Git, respect des licences et limites, contributions sous MIT |
+
+Nouveauté : le dépôt embarque un **nombre limité de jeux de données tiers** dans `plugins/gods-eye-view/data/` (centres de données et barrages ODbL 1.0 ; câbles sous-marins TeleGeography **CC BY-NC-SA 3.0 — non commercial** ; README de licence dans chaque dossier) et `satellite.js` (MIT) dans `plugins/gods-eye-view/vendor/`. Le registre complet des licences est transcrit dans `plugins/gods-eye-view/licenses.json`, `docs/GODS_EYE_VIEW_DATA_SOURCES.md` et le panneau ⚖ de l'application. Pour un usage commercial, retirer les fichiers TeleGeography.
 
 Garde-fous intégrés : serveur lié par défaut à `127.0.0.1`, refus des requêtes d’API cross-origin, absence d’en-têtes
 CORS permissifs, Google Satellite en opt-in (ignorée par le build standard, aucune tuile dans le dépôt), Nominatim

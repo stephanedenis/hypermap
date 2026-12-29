@@ -11,7 +11,7 @@ import earcut from 'earcut';
 export interface DetailDomain { west: number; south: number; east: number; north: number; kLon: number; kLat: number; widthKm: number; heightKm: number }
 export interface DetailLabel { name: string; lon: number; lat: number; cls: string; kind: 'road' | 'water' }
 export interface DetailRequest { zoom: number | null; fetchBBox: [number, number, number, number] | null; requiredBBox: [number, number, number, number] | null }
-export interface DetailStatus { active: boolean; loading: boolean; error: string | null; zoom: number | null; roadLines: number; waterwayLines: number; waterPolygons: number; labels: number; rect: [number, number, number, number] | null }
+export interface DetailStatus { active: boolean; loading: boolean; error: string | null; zoom: number | null; roadLines: number; railLines: number; pathLines: number; waterwayLines: number; waterPolygons: number; buildings: number; labels: number; rect: [number, number, number, number] | null }
 
 const ROAD_STYLES: Record<string, { order: number; widthKm: number; casingKm: number; fill: string; casing: string }> = {
   motorway: { order: 0, widthKm: 0.08, casingKm: 0.02, fill: '#ff9d3c', casing: '#2a1a0c' },
@@ -29,6 +29,28 @@ const WATER_STYLES: Record<string, { order: number; widthKm: number; color: stri
 };
 const WATER_STYLE_ORDER = ['river', 'canal', 'stream'];
 const DETAIL_CLASS_ALIASES: Record<string, string> = { residential: 'minor', unclassified: 'minor', living_street: 'minor' };
+const RAIL_STYLES: Record<string, { order: number; widthKm: number; casingKm: number; fill: string; casing: string }> = {
+  rail: { order: 0, widthKm: 0.024, casingKm: 0.012, fill: '#d8cfbf', casing: '#33281d' },
+  highspeed: { order: 0, widthKm: 0.028, casingKm: 0.012, fill: '#e4dccb', casing: '#33281d' },
+  light_rail: { order: 1, widthKm: 0.018, casingKm: 0.009, fill: '#c7d2dc', casing: '#2d3540' },
+  tram: { order: 1, widthKm: 0.016, casingKm: 0.008, fill: '#c7d2dc', casing: '#2d3540' },
+  subway: { order: 2, widthKm: 0.016, casingKm: 0.008, fill: '#aeb9c6', casing: '#252d38' },
+  narrow_gauge: { order: 1, widthKm: 0.018, casingKm: 0.009, fill: '#cdbfa4', casing: '#33281d' },
+  funicular: { order: 2, widthKm: 0.016, casingKm: 0.008, fill: '#c7d2dc', casing: '#2d3540' },
+  monorail: { order: 2, widthKm: 0.018, casingKm: 0.009, fill: '#d0d8e0', casing: '#2d3540' },
+};
+const RAIL_STYLE_ORDER = ['rail', 'highspeed', 'light_rail', 'narrow_gauge', 'tram', 'subway', 'funicular', 'monorail'];
+const PATH_STYLES: Record<string, { order: number; widthKm: number; color: string; alpha: number }> = {
+  footway: { order: 0, widthKm: 0.011, color: '#e0cda8', alpha: 0.62 },
+  cycleway: { order: 1, widthKm: 0.013, color: '#b7d8a8', alpha: 0.7 },
+  path: { order: 2, widthKm: 0.01, color: '#d8c49e', alpha: 0.55 },
+  steps: { order: 3, widthKm: 0.01, color: '#d8c49e', alpha: 0.55 },
+  pedestrian: { order: 4, widthKm: 0.016, color: '#e4d3b2', alpha: 0.66 },
+  track: { order: 5, widthKm: 0.012, color: '#c4ae86', alpha: 0.58 },
+  ferry: { order: 6, widthKm: 0.02, color: '#8fcdf0', alpha: 0.62 },
+  pier: { order: 7, widthKm: 0.018, color: '#c8bfae', alpha: 0.75 },
+};
+const PATH_STYLE_ORDER = ['footway', 'cycleway', 'path', 'steps', 'pedestrian', 'track', 'ferry', 'pier'];
 
 const WATER_VERTEX = `#version 300 es
 precision highp float;
@@ -97,7 +119,55 @@ void main() {
   outColor = vec4(mix(uColor.rgb, uFogColor, fog * 0.55), uColor.a);
 }`;
 
-interface Range { layer: 'water' | 'road'; style: string; pass: string; order: number; color: [number, number, number, number]; widthKm: number; start: number; count: number }
+const BUILDING_VERTEX = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+layout(location=0) in vec2 aUv;
+layout(location=1) in vec3 aNormal;
+layout(location=2) in float aHeight;
+layout(location=3) in float aTint;
+uniform sampler2D uHeight;
+uniform mat4 uViewProj;
+uniform vec2 uDomainKm;
+uniform float uExag;
+uniform float uLiftKm;
+out vec3 vNormal;
+out float vTint;
+out vec3 vWorld;
+void main() {
+  vec2 xy = aUv * uDomainKm;
+  vec2 uv = clamp(aUv, 0.0, 1.0);
+  float ground = textureLod(uHeight, uv, 0.0).r * 0.001 * uExag;
+  vWorld = vec3(xy, ground + aHeight * uExag * 0.85 + uLiftKm);
+  vNormal = aNormal;
+  vTint = aTint;
+  gl_Position = uViewProj * vec4(vWorld, 1.0);
+}`;
+const BUILDING_FRAGMENT = `#version 300 es
+precision highp float;
+in vec3 vNormal;
+in float vTint;
+in vec3 vWorld;
+uniform vec3 uSun;
+uniform vec3 uCameraPos;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+out vec4 outColor;
+void main() {
+  vec3 n = normalize(vNormal);
+  float lambert = 0.5 + 0.5 * abs(dot(n, normalize(uSun)));
+  float roof = smoothstep(0.5, 0.9, n.z);
+  vec3 wallCool = vec3(0.63, 0.67, 0.72);
+  vec3 wallWarm = vec3(0.71, 0.65, 0.55);
+  vec3 base = mix(wallCool, wallWarm, vTint);
+  base = mix(base, base * 1.18 + vec3(0.03), roof);
+  vec3 lit = base * (0.5 + 0.62 * lambert);
+  float dist = distance(vWorld, uCameraPos);
+  float fog = clamp(1.0 - exp(-dist * uFogDensity), 0.0, 0.7);
+  outColor = vec4(mix(lit, uFogColor, fog * 0.55), 1.0);
+}`;
+
+interface Range { layer: 'water' | 'road' | 'rail' | 'path'; style: string; pass: string; order: number; color: [number, number, number, number]; widthKm: number; start: number; count: number }
 
 function pushRibbon(out: number[], flat: number[], widthKm: number, domain: DetailDomain): number {
   const half = widthKm / 2, cap = half * 0.65;
@@ -134,6 +204,12 @@ export class DetailLayer {
   private waterVbo: WebGLBuffer | null = null;
   private waterCount = 0;
   private waterPolygons = 0;
+  private buildingProgram!: WebGLProgram;
+  private buildingUniforms!: UniformMap;
+  private buildingVao: WebGLVertexArrayObject | null = null;
+  private buildingVbo: WebGLBuffer | null = null;
+  private buildingCount = 0;
+  private buildingTotal = 0;
   private ranges: Range[] = [];
   private active = false;
   private loading = false;
@@ -145,6 +221,8 @@ export class DetailLayer {
   private retryAfter = 0;
   private lastErrorAt = 0;
   private roadLines = 0;
+  private railLines = 0;
+  private pathLines = 0;
   private waterwayLines = 0;
   labelList: DetailLabel[] = [];
   private ready = false;
@@ -157,6 +235,8 @@ export class DetailLayer {
     this.uniforms = getUniforms(gl, this.program, ['uHeight', 'uViewProj', 'uDomainKm', 'uExag', 'uWidthScale', 'uHeightLod', 'uLiftKm', 'uColor', 'uCameraPos', 'uFogColor', 'uFogDensity']);
     this.waterProgram = createProgram(gl, WATER_VERTEX, WATER_FRAGMENT, 'detail-water');
     this.waterUniforms = getUniforms(gl, this.waterProgram, ['uHeight', 'uViewProj', 'uDomainKm', 'uExag', 'uLiftKm', 'uCameraPos', 'uFogColor', 'uFogDensity']);
+    this.buildingProgram = createProgram(gl, BUILDING_VERTEX, BUILDING_FRAGMENT, 'detail-building');
+    this.buildingUniforms = getUniforms(gl, this.buildingProgram, ['uHeight', 'uViewProj', 'uDomainKm', 'uExag', 'uLiftKm', 'uSun', 'uCameraPos', 'uFogColor', 'uFogDensity']);
     this.ready = true;
   }
 
@@ -248,6 +328,108 @@ export class DetailLayer {
         if (count > 0) ranges.push({ layer: 'road', style, pass, order: st.order, color: hexToRgba(pass === 'casing' ? st.casing : st.fill, 1), widthKm, start, count });
       }
     }
+    // Chemins de fer : contours sombres + remplissage clair.
+    const rails: Record<string, number[][]> = {};
+    for (const [cls, lines] of Object.entries<any>(data.railways || {})) {
+      const style = RAIL_STYLES[cls] ? cls : 'rail';
+      (rails[style] ??= []).push(...lines);
+    }
+    let railLines = 0;
+    for (const pass of ['casing', 'fill'] as const) {
+      for (const style of RAIL_STYLE_ORDER) {
+        const lines = rails[style]; if (!lines?.length) continue;
+        const st = RAIL_STYLES[style];
+        const widthKm = pass === 'casing' ? st.widthKm + 2 * st.casingKm : st.widthKm;
+        const start = verts.length / 5;
+        for (const flat of lines) pushRibbon(verts, flat, widthKm, this.domain);
+        const count = verts.length / 5 - start; if (pass === 'fill') railLines += lines.length;
+        if (count > 0) ranges.push({ layer: 'rail', style, pass, order: st.order, color: hexToRgba(pass === 'casing' ? st.casing : st.fill, 1), widthKm, start, count });
+      }
+    }
+    // Sentiers, voies piétonnes/cyclables, traversiers et quais (z13+).
+    let pathLines = 0;
+    if (zoom >= 13) {
+      const paths: Record<string, number[][]> = {};
+      for (const [cls, lines] of Object.entries<any>(data.paths || {})) {
+        if (!PATH_STYLES[cls]) continue;
+        (paths[cls] ??= []).push(...lines);
+      }
+      for (const style of PATH_STYLE_ORDER) {
+        const lines = paths[style]; if (!lines?.length) continue;
+        const st = PATH_STYLES[style];
+        const start = verts.length / 5;
+        for (const flat of lines) pushRibbon(verts, flat, st.widthKm, this.domain);
+        const count = verts.length / 5 - start; pathLines += lines.length;
+        if (count > 0) ranges.push({ layer: 'path', style, pass: 'fill', order: st.order, color: hexToRgba(st.color, st.alpha), widthKm: st.widthKm, start, count });
+      }
+    }
+    // Bâtiments 3D : murs extrudés + toiture, hauteur `render_height` OpenMapTiles (z13+).
+    const buildingVerts: number[] = [];
+    let buildingTotal = 0;
+    const rawBuildings = zoom >= 13 && Array.isArray(data.buildings) ? data.buildings : [];
+    const MAX_BUILDINGS = 12000;
+    const MAX_BUILDING_VERTS = 520000;
+    for (const b of rawBuildings) {
+      if (buildingTotal >= MAX_BUILDINGS || buildingVerts.length / 7 > MAX_BUILDING_VERTS) break;
+      if (!b || !Array.isArray(b.rings) || !b.rings.length || b.rings.length > 24) continue;
+      let ringPts = 0; for (const r of b.rings) ringPts += Array.isArray(r) ? r.length / 2 : 0;
+      if (ringPts > 600) continue;
+      const hKm = Math.min(220, Math.max(0, Number(b.h) || 5)) / 1000;
+      if (hKm <= 0) continue;
+      const mhKm = Math.min(hKm, Math.max(0, Number(b.mh) || 0)) / 1000;
+      const d = this.domain;
+      // teinte déterministe par bâtiment (gris/beige)
+      const r0 = b.rings[0];
+      const lon0 = r0[0], lat0 = r0[1];
+      const tint = Math.abs(Math.sin(lon0 * 12.9898 + lat0 * 78.233) * 43758.5453) % 1;
+      let added = false;
+      const ringCoordsKm: number[][] = [];
+      for (const flat of b.rings) {
+        if (!Array.isArray(flat) || flat.length < 6) continue;
+        let n = Math.floor(flat.length / 2);
+        if (n > 1 && flat[0] === flat[(n - 1) * 2] && flat[1] === flat[(n - 1) * 2 + 1]) n--;
+        if (n < 3) continue;
+        const km: number[] = [];
+        // sécurité supplémentaire : plafonne chaque contour à ~120 sommets
+        const step = n > 120 ? Math.ceil(n / 110) : 1;
+        const kept: number[] = [];
+        for (let i = 0; i < n; i += step) { kept.push(km.length, 0); km.push((flat[i * 2] - d.west) * d.kLon, (flat[i * 2 + 1] - d.south) * d.kLat); }
+        const kn = kept.length;
+        if (kn < 3) continue;
+        ringCoordsKm.push(km);
+        // murs : un quad (2 triangles) par arête, double face (normale horizontal)
+        for (let i = 0; i < kn; i++) {
+          const ax = km[i * 2], ay = km[i * 2 + 1];
+          const bx = km[((i + 1) % kn) * 2], by = km[((i + 1) % kn) * 2 + 1];
+          const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+          if (len < 1e-5) continue;
+          const nx = -dy / len, ny = dx / len;
+          const au = ax / d.widthKm, av = ay / d.heightKm, bu = bx / d.widthKm, bv = by / d.heightKm;
+          const pushB = (u: number, v: number, h: number) => buildingVerts.push(u, v, nx, ny, 0, h, tint);
+          pushB(au, av, mhKm); pushB(bu, bv, mhKm); pushB(bu, bv, hKm);
+          pushB(au, av, mhKm); pushB(bu, bv, hKm); pushB(au, av, hKm);
+          added = true;
+        }
+      }
+      if (!ringCoordsKm.length) continue;
+      // toiture : triangulation du contour extérieur (et trous éventuels)
+      const outer = ringCoordsKm[0];
+      const holes: number[] = [];
+      const flatKm: number[] = [...outer];
+      for (let k = 1; k < ringCoordsKm.length; k++) {
+        holes.push(flatKm.length / 2);
+        flatKm.push(...ringCoordsKm[k]);
+      }
+      const tri = earcut(flatKm, holes, 2);
+      for (let t = 0; t < tri.length; t++) {
+        const idx = tri[t];
+        const x = flatKm[idx * 2], y = flatKm[idx * 2 + 1];
+        buildingVerts.push(x / d.widthKm, y / d.heightKm, 0, 0, 1, hKm, tint);
+      }
+      if (added || tri.length) { buildingTotal++; added = true; }
+      if (!added) continue;
+    }
+
     // Polygones d'eau détaillés (lacs, rivières, bassins) triangulés avec earcut.
     const waterVerts: number[] = [];
     let waterPolygons = 0;
@@ -275,6 +457,21 @@ export class DetailLayer {
     }
     const gl = this.gl;
     this.disposeBuffers();
+    this.buildingCount = buildingVerts.length / 7;
+    this.buildingTotal = buildingTotal;
+    if (this.buildingCount > 0) {
+      this.buildingVao = gl.createVertexArray()!;
+      gl.bindVertexArray(this.buildingVao);
+      this.buildingVbo = gl.createBuffer()!;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buildingVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(buildingVerts), gl.STATIC_DRAW);
+      const stride = 28; // 7 floats : uv(2), normal(3), hauteur(1), teinte(1)
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 8);
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 20);
+      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 24);
+      gl.bindVertexArray(null);
+    }
     this.waterCount = waterVerts.length / 2;
     this.waterPolygons = waterPolygons;
     if (this.waterCount > 0) {
@@ -299,6 +496,8 @@ export class DetailLayer {
     }
     this.ranges = ranges;
     this.roadLines = roadLines;
+    this.railLines = railLines;
+    this.pathLines = pathLines;
     this.waterwayLines = waterLines;
     this.labelList = Array.isArray(data.labels) ? data.labels : [];
     this.loadedZoom = zoom;
@@ -313,6 +512,10 @@ export class DetailLayer {
     if (this.vbo) { gl.deleteBuffer(this.vbo); this.vbo = null; }
     if (this.waterVao) { gl.deleteVertexArray(this.waterVao); this.waterVao = null; }
     if (this.waterVbo) { gl.deleteBuffer(this.waterVbo); this.waterVbo = null; }
+    if (this.buildingVao) { gl.deleteVertexArray(this.buildingVao); this.buildingVao = null; }
+    if (this.buildingVbo) { gl.deleteBuffer(this.buildingVbo); this.buildingVbo = null; }
+    this.buildingCount = 0;
+    this.buildingTotal = 0;
   }
 
   draw(pose: CameraPose, state: AppState, env: RenderEnv): void {
@@ -327,10 +530,30 @@ export class DetailLayer {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
-    gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, env.heightTex);
+    // Bâtiments 3D opaques d'abord (écriture du depth buffer), puis lignes/eau transparentes.
+    if (state.buildings3d !== false && this.buildingVao && this.buildingCount > 0) {
+      const bu = this.buildingUniforms;
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      gl.useProgram(this.buildingProgram);
+      gl.bindVertexArray(this.buildingVao);
+      gl.uniform1i(bu.uHeight, 0);
+      gl.uniformMatrix4fv(bu.uViewProj, false, pose.viewProj);
+      gl.uniform2f(bu.uDomainKm, this.domain.widthKm, this.domain.heightKm);
+      gl.uniform1f(bu.uExag, state.exaggeration);
+      gl.uniform1f(bu.uLiftKm, lift * 0.25);
+      gl.uniform3f(bu.uSun, env.sun[0], env.sun[1], env.sun[2]);
+      gl.uniform3f(bu.uCameraPos, pose.position[0], pose.position[1], pose.position[2]);
+      gl.uniform3f(bu.uFogColor, env.fogColor[0], env.fogColor[1], env.fogColor[2]);
+      gl.uniform1f(bu.uFogDensity, env.fogDensity);
+      gl.drawArrays(gl.TRIANGLES, 0, this.buildingCount);
+      gl.bindVertexArray(null);
+    }
+    gl.enable(gl.BLEND);
+    gl.depthMask(false);
     if (state.water && !officialHydro && this.waterVao && this.waterCount > 0) {
       const wu = this.waterUniforms;
       gl.useProgram(this.waterProgram);
@@ -360,6 +583,8 @@ export class DetailLayer {
     gl.uniform1f(u.uFogDensity, env.fogDensity);
     for (const r of this.ranges) {
       if (r.layer === 'road' && !state.roads) continue;
+      if (r.layer === 'rail' && state.railways === false) continue;
+      if (r.layer === 'path' && (state.paths === false || (!state.roads && r.style !== 'ferry'))) continue;
       if (r.layer === 'water' && !(state.water && state.rivers && !officialHydro)) continue;
       gl.uniform4f(u.uColor, r.color[0], r.color[1], r.color[2], r.color[3]);
       gl.drawArrays(gl.TRIANGLES, r.start, r.count);
@@ -369,12 +594,12 @@ export class DetailLayer {
   }
 
   status(): DetailStatus {
-    return { active: this.active, loading: this.loading, error: this.error, zoom: this.loadedZoom, roadLines: this.roadLines, waterwayLines: this.waterwayLines, waterPolygons: this.waterPolygons, labels: this.labelList.length, rect: this.loadedBBox };
+    return { active: this.active, loading: this.loading, error: this.error, zoom: this.loadedZoom, roadLines: this.roadLines, railLines: this.railLines, pathLines: this.pathLines, waterwayLines: this.waterwayLines, waterPolygons: this.waterPolygons, buildings: this.buildingTotal, labels: this.labelList.length, rect: this.loadedBBox };
   }
 
   dispose(): void {
     this.disposeBuffers();
-    if (this.gl) { this.gl.deleteProgram(this.program); this.gl.deleteProgram(this.waterProgram); }
+    if (this.gl) { this.gl.deleteProgram(this.program); this.gl.deleteProgram(this.waterProgram); this.gl.deleteProgram(this.buildingProgram); }
     this.ready = false;
   }
 }

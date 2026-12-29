@@ -26,7 +26,10 @@ npm run setup               # clone neuf : .venv Python + npm install + npm run 
 ```
 
 `data/` (≈ 550 Mo), `cache/` (cache local hors-ligne), `dist/`, `node_modules/` et `.venv/` sont **ignorés par Git** et générés localement.
-Ne jamais committer `data/`, `cache/`, `dist/`, `.venv/`, `node_modules/`. Le dépôt est **public** : pas de secrets, de courriels personnels ni de données tierces. Respecter `DISCLAIMER.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md` et `SECURITY.md` ; Google Satellite est **opt-in** (`optIn: true`, ignoré par le build standard), le serveur refuse les API cross-origin et n'émet pas de CORS `*`.
+Ne jamais committer `data/`, `cache/`, `dist/`, `.venv/`, `node_modules/`. **Exception encadrée** : les snapshots tiers de
+`plugins/gods-eye-view/data/` (ODbL ; TeleGeography CC BY-NC-SA 3.0 non commercial) et `vendor/satellite.js` (MIT) sont
+embarqués avec leurs licences/README ; ne pas en ajouter sans licence compatible et retirer TeleGeography pour un usage
+commercial. Le dépôt est **public** : pas de secrets, de courriels personnels ni de données tierces. Respecter `DISCLAIMER.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md` et `SECURITY.md` ; Google Satellite est **opt-in** (`optIn: true`, ignoré par le build standard), le serveur refuse les API cross-origin et n'émet pas de CORS `*`.
 
 - Machine cible : station de travail Linux, 40 cœurs, 125 Go de RAM, **NVIDIA Quadro RTX 5000 16 Go**.
 - Priorité : performance et qualité sur cette machine ; la portabilité n'est pas un objectif.
@@ -39,11 +42,12 @@ Ne jamais committer `data/`, `cache/`, `dist/`, `.venv/`, `node_modules/`. Le d�
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 51 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 53 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
-| `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut les noms de rues z12) |
+| `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut rues z12, toponymie, rails, lignes électriques) |
+| `npm run data:build -- railways power` | Reconstruit uniquement les packs rails (`data/vectors/railways.json`) et lignes électriques (`data/vectors/power-lines.json`, Overpass) |
 | `npm run data:build -- manifest verify` | Réécrit seulement le manifeste puis vérifie les données |
 | `npm run benchmark` | Mesures FPS/triangles sur plusieurs résolutions et vues |
 | `npm run screenshots` | Régénère `docs/screenshots/*.jpg` depuis le build de production |
@@ -63,12 +67,13 @@ src/
   layers/basin-layer.ts    contours des bassins (le remplissage est peint par le shader du terrain)
   layers/overlay-layer.ts  couches optionnelles WMS/ArcGIS (Cadastre, GRHQ, LiDAR) : textures drapées + cache client
   layers/hd-imagery-layer.ts  tuiles natives HD Google (z20) / Esri (z19) / EOX (z14) en mosaïque Web Mercator, overlay sous les couches DQ
-  layers/detail-layer.ts   détail vectoriel z12–z14 (rues locales, ruisseaux, plans d’eau earcut, libellés) en rubans/mesh GPU
+  layers/detail-layer.ts   détail z12–z14 (rues, rails, sentiers, ruisseaux, eau earcut, bâtiments 3D, libellés) en GPU
+  layers/networks-layer.ts rails régionaux + lignes électriques (transport + distribution cellulisée) drapés
   overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, montagnes/collines, eau, bassins, rues)
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
-  plugins/builtins.ts      6 plugins intégrés (altimétrie + source d’imagerie, hydrographie, voirie, repères, navigation, données Québec)
+  plugins/builtins.ts      7 plugins intégrés (altimétrie, hydrographie, voirie, réseaux/bâtiments 3D, repères, navigation, données Québec)
   ui/app-ui.ts             DOM : HUD, préréglages, contrôles, recherche intelligente, cache, fiche de lot, aide
-plugins/                   plugins externes chargés à chaud (sunlight, graticule, minimap)
+plugins/                   plugins externes (sunlight, graticule, minimap, gods-eye-view + data licenciées + licenses.json/features.json)
 config/region.json         emprise, résolutions, zooms, préréglages caméra
 config/basins-*.json       palette et noms des bassins
 scripts/                   pipeline de données (dont fetch-toponyms.mjs : Overpass complet), e2e, benchmark, captures
@@ -76,10 +81,11 @@ server/index.mjs           serveur local de production (statiques, gzip, Range, 
 server/overlay-proxy.mjs   WMS/ArcGIS (Cadastre 2048 px, GRHQ, LiDAR) + tuiles HD (Google z20, Esri z19, EOX z14) + fiche lot /api/cadastre/lot ; cache via cache-store
 server/cache-store.mjs     racine du cache local (cache/ ou HYPERMAP_CACHE_DIR), statistiques /api/cache/stats
 server/search-proxy.mjs    index local (toponymie/rues) + adresses Nominatim en cache, /api/search ; UA GitHub (pas de courriel)
+server/gev-proxy.mjs       proxy God's Eye View (/api/gev/{flights,mil,quakes,satellites,fires}) + cache cache/gev
 scripts/cache.mjs          CLI cache:stats / cache:preload (Chrome headless) / cache:clear
-server/detail-proxy.mjs    découpage des tuiles OpenFreeMap z12–z14 en rues/ruisseaux/plans d’eau/libellés, /api/detail
+server/detail-proxy.mjs    tuiles OpenFreeMap z12–z14 → rues, rails, sentiers, ruisseaux, eau, bâtiments 3D, libellés (/api/detail)
 data/                      données de base locales, généré, ignoré par Git
-cache/                     cache local hors-ligne (hd-tiles, overlays, detail, lots), ignoré par Git
+cache/                     cache local hors-ligne (hd-tiles, overlays, detail, lots, search, gev), ignoré par Git
 ```
 
 ### Invariants et pièges à connaître
@@ -99,6 +105,28 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   polygones d'eau z12–z14 triangulés (earcut) drapés sur le MNT, sauf si GRHQ/LiDAR (couches officielles) est actif.
 - **Bassins** : `basin-colors.png` (4096×2048, RGBA) est peint dans le shader du terrain ; `basins.hmpk` ne contient que
   les contours (densifiés ≤ 4 km). Les remplissages ne sont plus des maillages GPU.
+- **Rails, lignes électriques, bâtiments 3D** : `NetworksLayer` charge `manifest.railways` et `manifest.powerLines`
+  (packs OpenMapTiles/OSM/Overpass ; `scripts/fetch-railways.mjs`, `scripts/fetch-power-lines.mjs`). Format de sommet :
+  **4 floats = 16 octets** (uv2 + offset2) — ne pas remettre un stride erroné (cela produit des triangles géants et
+  chute les FPS). Les lignes de distribution (`minor_line`) sont partitionnées en cellules de 0,5° et dessinées seulement
+  si la cellule intersecte l'emprise visible sous 48 km ; les lignes de transport (`line`) restent visibles à toutes
+  échelles. `DetailLayer` extrait aussi rails/sentiers/ferries/quais z12–z14 (les trottoirs `footway` sont exclus : trop
+  denses) et les **bâtiments 3D** z14 (`render_height`, murs+toiture, shader avec éclairage/fog, depthMask avant les
+  lignes transparentes). Les multipolygones `building` aberrants (> 24 anneaux ou > 600 points) sont filtrés côté serveur
+  et client, contours plafonnés ~100–120 sommets, max 12 000 bâtiments / 520 000 sommets. Contrôles du plugin intégré
+  `networks` : `railways`, `powerLines`, `paths`, `buildings3d` (tous `true` par défaut, permalien générique). Vérifier
+  60 FPS après toute modification (`scripts/e2e-smoke.mjs`, debug FPS).
+- **Plugin God's Eye View** : `plugins/gods-eye-view/` (externe, chargé à chaud) expose 8 toggles (`gevFlights`,
+  `gevMilitary`, `gevQuakes`, `gevSatellites`, `gevFires`, `gevDatacenters`, `gevDams`, `gevCables`), un bouton
+  d'ouverture du panneau ⚖ et une note ; overlay `gods-eye-view-overlay` (zIndex 18). Les données live passent par
+  `server/gev-proxy.mjs` (`/api/gev/*`, cache mémoire + `cache/gev/`, UA GitHub, FIRMS seulement si `FIRMS_MAP_KEY`
+  côté serveur) ; les snapshots `plugins/gods-eye-view/data/` (datacenters/dams ODbL, câbles TeleGeography CC BY-NC-SA
+  3.0 **non commercial**) sont chargés paresseusement. `vendor/satellite.es.js` (MIT) propage les TLE. Le registre
+  `licenses.json` (60 entrées) et le catalogue `features.json` (22 fonctionnalités, statut porté/non porté) alimentent
+  le panneau `#licenses-panel` (bouton `#btn-licenses`, événement `hypermap:open-licenses`) ; le registre complet est
+  aussi dans `docs/GODS_EYE_VIEW_DATA_SOURCES.md` et `THIRD_PARTY_NOTICES.md`. Toute nouvelle source doit être ajoutée à
+  ces fichiers et à `licenses.json`. Ne pas prétendre que les fonctions non portées (Cesium/Google Photorealistic 3D,
+  CCTV, voix/OpenAI, transit, etc.) le sont.
 - **Imagerie multi-sources** : `manifest.imagery.sources` liste 5 mosaïques par défaut (`esri`, `s2cloudless-2025`,
   `s2cloudless-2020`, `gibs`, `usgs`) + `google` en opt-in local (conditions Google Maps, ne pas redistribuer, tuiles
   natives jusqu’à z20, `optIn: true` dans `config/region.json`). `TerrainLayer` garde un cache `Map<id, WebGLTexture>` ; `state.imagerySource`
@@ -154,14 +182,15 @@ cache/                     cache local hors-ligne (hd-tiles, overlays, detail, l
   barre latérale) affiche les suggestions (↑/↓/Entrée/Échap), sélectionne un résultat → `camera.flyToLonLat` +
   `BuiltinOverlay.searchPin` (repère orange) ; les recherches déjà faites restent disponibles hors-ligne. Ne pas
   contourner le throttling Nominatim ni le cache.
-- **Cadre légal et dépôt public** : dépôt public = code/documentation seulement (`data/`, `cache/`, `dist/`, `.venv/`,
-  `node_modules/` ignorés). Documents `DISCLAIMER.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `SECURITY.md`,
+- **Cadre légal et dépôt public** : dépôt public = code/documentation (`data/`, `cache/`, `dist/`, `.venv/`,
+  `node_modules/` ignorés) + snapshots tiers encadrés de `plugins/gods-eye-view/data/` (ODbL/CC BY-NC-SA) et
+  `vendor/satellite.js` (MIT). Documents `DISCLAIMER.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `SECURITY.md`,
   `LICENSE` (MIT). Google Satellite est `optIn: true` (ignoré par `npm run data:build` sauf `npm run data:imagery -- google`,
   usage local uniquement, non redistribuable) ; aucune tuile Google dans Git. Le serveur de production refuse les API
   cross-origin (`Sec-Fetch-Site: cross-site`/Origin tiers), n'émet plus `Access-Control-Allow-Origin: *` et écoute sur
   127.0.0.1 ; ne pas exposer publiquement. Les User-Agent des scripts utilisent l'URL du dépôt (pas de courriel personnel).
 - **Cache local et fiche de lot** : tout le cache d’exécution est centralisé dans `cache/` (ou `HYPERMAP_CACHE_DIR`)
-  via `server/cache-store.mjs` : `overlays/`, `hd-tiles/`, `detail/`, `lots/`. `/api/cache/stats` alimente le panneau 💾
+  via `server/cache-store.mjs` : `overlays/`, `hd-tiles/`, `detail/`, `lots/`, `search/`, `gev/`. `/api/cache/stats` alimente le panneau 💾
   de la barre supérieure ; un badge hors-ligne suit `navigator.onLine`. Le cache est **toujours prioritaire en ligne
   comme hors-ligne** : serveur cache-first, caches client LRU (mosaïques HD + Cache Storage `hypermap-hd-v1`, textures
   d’overlays par emprise), cache mémoire/HTTP du détail (`max-age=3600`) ; un retour sur un lieu visité est immédiat
@@ -212,7 +241,8 @@ Pour ajouter un plugin externe :
 4. Ajouter un test unitaire dans `tests/unit/plugins.test.ts` si le plugin est committé.
 
 Plugins externes fournis : `sunlight` (azimut/hauteur du soleil, ambiances), `graticule` (grille parallèles/méridiens),
-`minimap` (mini-carte de situation dessinée sur l'overlay 2D).
+`minimap` (mini-carte de situation dessinée sur l'overlay 2D), `gods-eye-view` (vols ADS-B, militaires, séismes,
+satellites SGP4, feux NASA FIRMS, centres de données, barrages, câbles sous-marins + registre de licences et catalogue).
 
 ## Données
 
@@ -231,7 +261,11 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 | Manifeste | orchestrateur | `scripts/build-data.mjs` | `data/manifest.json` |
 | Couches Données Québec (optionnelles) | Cadastre (ArcGIS REST, 2048 px, limites recolorées cyan), GRHQ WMS détaillé, lits LiDAR WMS, fiche de lot ponctuelle | `server/overlay-proxy.mjs` à la demande (pas dans data:build) | cache `cache/overlays/`, `cache/lots/` |
 | Imagerie HD à la demande | Tuiles natives Google Satellite (z20), Esri World Imagery (z19), EOX Sentinel-2 cloudless (z14) | `server/overlay-proxy.mjs` (`/api/imagery-tile/<source>/<z>/<x>/<y>`) | cache `cache/hd-tiles/<source>/<z>/` |
-| Détail vectoriel à la demande | OpenFreeMap / OpenMapTiles / OSM tuiles z12–z14 | `server/detail-proxy.mjs` (`/api/detail`) | cache local `cache/detail/z12..z14/` |
+| Chemins de fer (réseau régional) | OpenMapTiles / OSM z11 | `scripts/fetch-railways.mjs` | `data/vectors/railways.json` |
+| Lignes électriques | OpenStreetMap via Overpass API | `scripts/fetch-power-lines.mjs` (cache `data/cache/power/`) | `data/vectors/power-lines.json` |
+| God's Eye View — infrastructures | OSM/OpenInfraMap ODbL ; TeleGeography CC BY-NC-SA 3.0 (non commercial) | snapshots du plugin | `plugins/gods-eye-view/data/` |
+| God's Eye View — live | adsb.lol, USGS, CelesTrak, NASA FIRMS (clé) | `server/gev-proxy.mjs` (`/api/gev/*`) | cache `cache/gev/` |
+| Détail vectoriel à la demande | OpenFreeMap / OpenMapTiles / OSM tuiles z12–z14 (rues, rails, sentiers, eau, bâtiments 3D) | `server/detail-proxy.mjs` (`/api/detail`) | cache local `cache/detail/z12..z14/` |
 
 L'emprise et les résolutions se règlent dans `config/region.json` ; après modification, lancer `npm run data:build`.
 Le pipeline complet est idempotent grâce au cache de tuiles ; `npm run data:verify` contrôle dimensions, altitudes
@@ -243,8 +277,8 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
   OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, aspect en degrés, URL WMS/ArcGIS, HD et
   tuiles natives ; cache local : racine/env, sous-dossiers, statistiques ; recherche : normalisation, abréviations,
   score ; permalien : encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 51 points
-  (WebGL2 matériel, 9 plugins / 29 contrôles, toponymie complète chargée et noms d’eau désactivables, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 53 points
+  (WebGL2 matériel, 11 plugins / 10 groupes / 44 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, panneau ⚖ licences/fonctionnalités, toponymie complète chargée et noms d’eau désactivables, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

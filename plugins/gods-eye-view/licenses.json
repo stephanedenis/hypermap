@@ -1,0 +1,442 @@
+{
+  "upstream": {
+    "project": "God's Eye View",
+    "author": "Bilawal Sidhu",
+    "license": "MIT (code seulement; données et modèles tiers exclus)",
+    "url": "https://github.com/BilawalSidhu/gods-eye-view",
+    "note": "Fonctionnalités et données adaptées dans le plugin externe plugins/gods-eye-view. Le texte intégral du registre figure dans docs/GODS_EYE_VIEW_DATA_SOURCES.md."
+  },
+  "code": [
+    {
+      "id": "gods-eye-view",
+      "title": "God's Eye View (code)",
+      "license": "MIT",
+      "commercial": "oui",
+      "attribution": "Copyright (c) 2026 Bilawal Sidhu — licence MIT (plugins/gods-eye-view/LICENSE)"
+    },
+    {
+      "id": "satellite.js",
+      "title": "satellite.js (SGP4)",
+      "license": "MIT",
+      "commercial": "oui",
+      "attribution": "Copyright (C) 2013 Shashwat Kandadai, UCSC Jack Baskin School of Engineering"
+    },
+    {
+      "id": "hypermap",
+      "title": "HyperMap (code)",
+      "license": "MIT",
+      "commercial": "oui",
+      "attribution": "Copyright (c) 2026 Stéphane Denis — voir LICENSE ; données tierces exclues"
+    }
+  ],
+  "liveSources": [
+    {
+      "id": "osm-alpr",
+      "title": "OpenStreetMap ALPR / DeFlock",
+      "license": "ODbL 1.0",
+      "commercial": "oui (attribution + partage à l'identique)",
+      "attribution": "© OpenStreetMap contributors ; DeFlock (deflock.org)"
+    },
+    {
+      "id": "google-tiles",
+      "title": "Google Map Tiles API / Places / Geocoding",
+      "license": "Google Maps Platform ToS (clé + facturation)",
+      "commercial": "selon contrat Google",
+      "attribution": "Google / Google Maps (affichage requis)"
+    },
+    {
+      "id": "opensky",
+      "title": "OpenSky Network (vols)",
+      "license": "Licence de recherche/éducation non commerciale",
+      "commercial": "non",
+      "attribution": "Schäfer et al., « Bringing Up OpenSky », IPSN 2014 ; opensky-network.org"
+    },
+    {
+      "id": "adsblol",
+      "title": "adsb.lol (vols et vols militaires)",
+      "license": "ODbL 1.0",
+      "commercial": "oui (attribution)",
+      "attribution": "adsb.lol contributors — @mapbox/vector-tile non requis ; données OSM ODbL"
+    },
+    {
+      "id": "aisstream",
+      "title": "AISStream.io (navires AIS)",
+      "license": "Service bêta gratuit, sans ToS formel ; AIS public",
+      "commercial": "selon service",
+      "attribution": "AISStream.io (courtoisie)"
+    },
+    {
+      "id": "celestrak",
+      "title": "CelesTrak (TLE satellites)",
+      "license": "Données d'origine gouvernementale américaine, sans licence ; citation demandée",
+      "commercial": "oui",
+      "attribution": "CelesTrak (celestrak.org), Dr. T.S. Kelso"
+    },
+    {
+      "id": "launch-library-2",
+      "title": "The Space Devs — Launch Library 2 v2.3",
+      "license": "Conditions The Space Devs (partage autorisé, attribution encouragée)",
+      "commercial": "oui",
+      "attribution": "Launch Library 2 — The Space Devs"
+    },
+    {
+      "id": "esri-world-imagery",
+      "title": "Esri World Imagery",
+      "license": "Esri Master Agreement / conditions ArcGIS Online",
+      "commercial": "selon conditions Esri",
+      "attribution": "Powered by Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community"
+    },
+    {
+      "id": "usgs",
+      "title": "USGS (séismes)",
+      "license": "Domaine public américain",
+      "commercial": "oui",
+      "attribution": "Data courtesy of the U.S. Geological Survey"
+    },
+    {
+      "id": "overpass",
+      "title": "OpenStreetMap (Overpass API)",
+      "license": "ODbL 1.0",
+      "commercial": "oui (attribution)",
+      "attribution": "© OpenStreetMap contributors"
+    },
+    {
+      "id": "tomtom",
+      "title": "TomTom Traffic API (flux)",
+      "license": "Conditions TomTom for Developers (propriétaire, clé)",
+      "commercial": "selon contrat TomTom",
+      "attribution": "Traffic flow data © TomTom"
+    },
+    {
+      "id": "photon",
+      "title": "Photon (komoot) — recherche de lieux",
+      "license": "Instance publique gratuite (fair use) ; données ODbL 1.0",
+      "commercial": "usage raisonnable",
+      "attribution": "Photon (komoot) + © OpenStreetMap contributors"
+    },
+    {
+      "id": "nominatim",
+      "title": "OpenStreetMap Nominatim",
+      "license": "ODbL 1.0 + politique d'usage Nominatim (1 req/s, cache, UA)",
+      "commercial": "oui (attribution)",
+      "attribution": "© OpenStreetMap contributors"
+    },
+    {
+      "id": "open-meteo",
+      "title": "Open-Meteo (météo)",
+      "license": "CC BY 4.0 (attribution avec lien)",
+      "commercial": "oui",
+      "attribution": "Weather data by Open-Meteo.com"
+    },
+    {
+      "id": "google-news-rss",
+      "title": "Google News RSS",
+      "license": "Google News ToS — usage personnel non commercial",
+      "commercial": "non",
+      "attribution": "Google News RSS + éditeurs liés"
+    },
+    {
+      "id": "gdelt",
+      "title": "GDELT Project DOC 2.0",
+      "license": "Conditions GDELT (usage académique/commercial/gouvernemental, citation + lien)",
+      "commercial": "oui",
+      "attribution": "GDELT Project + éditeurs liés"
+    },
+    {
+      "id": "austin-cctv",
+      "title": "City of Austin Open Data (CCTV)",
+      "license": "City of Austin Open Data Terms of Use",
+      "commercial": "selon conditions",
+      "attribution": "City of Austin, TX — data.austintexas.gov"
+    },
+    {
+      "id": "txdot-cctv",
+      "title": "TxDOT ITS (CCTV Texas)",
+      "license": "Données publiques TxDOT",
+      "commercial": "oui",
+      "attribution": "Texas Department of Transportation (courtoisie)"
+    },
+    {
+      "id": "tallinn-cctv",
+      "title": "City of Tallinn (CCTV)",
+      "license": "Données publiques de la Ville de Tallinn",
+      "commercial": "oui",
+      "attribution": "City of Tallinn — ristmikud.tallinn.ee (courtoisie)"
+    },
+    {
+      "id": "tarktee-cctv",
+      "title": "Transpordiamet / Tarktee (caméras Estonie)",
+      "license": "Données publiques routières estoniennes",
+      "commercial": "oui",
+      "attribution": "Transpordiamet / Tarktee — tarktee.transpordiamet.ee (courtoisie)"
+    },
+    {
+      "id": "warendorf-cctv",
+      "title": "Stadt Warendorf (webcam)",
+      "license": "Données municipales publiques",
+      "commercial": "oui",
+      "attribution": "Stadt Warendorf — webcam.warendorf.de (courtoisie) ; poses OSM © OpenStreetMap contributors (ODbL)"
+    },
+    {
+      "id": "nsw-cctv",
+      "title": "Live Traffic NSW (Transport for NSW)",
+      "license": "CC BY 4.0 — attribution requise",
+      "commercial": "oui",
+      "attribution": "Live Traffic NSW — Transport for NSW"
+    },
+    {
+      "id": "caltrans-cctv",
+      "title": "Caltrans (CCTV Californie)",
+      "license": "Données publiques Caltrans",
+      "commercial": "oui",
+      "attribution": "Caltrans — cwwp2.dot.ca.gov (courtoisie)"
+    },
+    {
+      "id": "tfl-cctv",
+      "title": "TfL Open Data (JamCams, Londres)",
+      "license": "TfL Open Data terms — attribution requise",
+      "commercial": "selon conditions",
+      "attribution": "Powered by TfL Open Data. Contains OS data © Crown copyright and database rights"
+    },
+    {
+      "id": "ontario-511-cctv",
+      "title": "Ontario 511 (CCTV Ontario)",
+      "license": "Open Government Licence – Ontario",
+      "commercial": "oui (attribution)",
+      "attribution": "Ontario 511 + Open Government Licence – Ontario"
+    },
+    {
+      "id": "fintraffic-cctv",
+      "title": "Fintraffic / Digitraffic (caméras Finlande)",
+      "license": "CC BY 4.0 — attribution requise",
+      "commercial": "oui",
+      "attribution": "Fintraffic / digitraffic.fi, license CC BY 4.0"
+    },
+    {
+      "id": "drivebc-cctv",
+      "title": "DriveBC (Colombie-Britannique)",
+      "license": "Open Government Licence – British Columbia — attribution requise",
+      "commercial": "oui",
+      "attribution": "DriveBC ; partenaires nommés dans le panneau CCTV"
+    },
+    {
+      "id": "calgary-cctv",
+      "title": "Open Calgary (CCTV Calgary)",
+      "license": "Open Government Licence – City of Calgary — attribution requise",
+      "commercial": "oui",
+      "attribution": "Traffic cameras (Calgary) — Open Government Licence – City of Calgary"
+    },
+    {
+      "id": "gbfs",
+      "title": "GBFS (vélos en libre-service)",
+      "license": "Par flux (attribution)",
+      "commercial": "selon opérateur",
+      "attribution": "Opérateurs GBFS (ex. Austin BCycle)"
+    },
+    {
+      "id": "mbta-transit",
+      "title": "MBTA / MassDOT (transit)",
+      "license": "MassDOT Developers License Agreement",
+      "commercial": "selon licence",
+      "attribution": "MBTA / MassDOT"
+    },
+    {
+      "id": "capmetro-transit",
+      "title": "CapMetro (transit Austin)",
+      "license": "CapMetro Developer Tools license",
+      "commercial": "selon licence",
+      "attribution": "CapMetro"
+    },
+    {
+      "id": "metrotransit-transit",
+      "title": "Metro Transit (Minneapolis)",
+      "license": "Données publiques de positionnement des véhicules",
+      "commercial": "oui",
+      "attribution": "Metro Transit — Metropolitan Council"
+    },
+    {
+      "id": "hsl-transit",
+      "title": "HSL (Helsinki)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "HSL (Helsinki Region Transport)"
+    },
+    {
+      "id": "ovapi-transit",
+      "title": "OVapi / Stichting OpenGeo (Pays-Bas)",
+      "license": "Gratuit selon README OVapi (best effort, sans SLA)",
+      "commercial": "oui",
+      "attribution": "OVapi / Stichting OpenGeo"
+    },
+    {
+      "id": "entur-transit",
+      "title": "Entur (Norvège)",
+      "license": "Norwegian Licence for Open Government Data (NLOD)",
+      "commercial": "oui",
+      "attribution": "Entur — données sous NLOD"
+    },
+    {
+      "id": "translink-transit",
+      "title": "TransLink (Queensland)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "TransLink — Queensland Government (CC BY 4.0)"
+    },
+    {
+      "id": "radio-browser",
+      "title": "Radio Browser",
+      "license": "Répertoire domaine public (PDDL 1.0) ; conditions des diffuseurs",
+      "commercial": "oui (streams selon diffuseurs)",
+      "attribution": "Radio Browser ; audio diffusé directement par chaque radiodiffuseur"
+    },
+    {
+      "id": "reearth-terrain",
+      "title": "Re:Earth Terrain / Mapterhorn / EGM2008",
+      "license": "Terrain CC BY 4.0 ; géoïde EGM2008 (NGA, domaine public)",
+      "commercial": "oui",
+      "attribution": "Re:Earth Terrain / Mapterhorn (CC BY 4.0) / EGM2008 (NGA)"
+    },
+    {
+      "id": "osrm",
+      "title": "OSRM sur serveurs FOSSGIS (itinéraires)",
+      "license": "Politique d'usage FOSSGIS ; données ODbL",
+      "commercial": "usage raisonnable",
+      "attribution": "routing.openstreetmap.de · © OpenStreetMap contributors (ODbL) · fix the map"
+    }
+  ],
+  "bundledSnapshots": [
+    {
+      "id": "datacenters",
+      "title": "Centres de données (~4 351)",
+      "license": "ODbL 1.0 (extrait OpenStreetMap)",
+      "commercial": "oui (attribution + partage à l'identique)",
+      "attribution": "© OpenStreetMap contributors",
+      "bundledIn": "plugins/gods-eye-view/data/datacenters.geojsonl"
+    },
+    {
+      "id": "dams",
+      "title": "Barrages (704)",
+      "license": "ODbL 1.0 (OpenInfraMap / OSM)",
+      "commercial": "oui (attribution + partage à l'identique)",
+      "attribution": "© OpenStreetMap contributors + Open Infrastructure Map",
+      "bundledIn": "plugins/gods-eye-view/data/dams.geojsonl"
+    },
+    {
+      "id": "telegeography",
+      "title": "Câbles sous-marins TeleGeography (712 câbles + 1 917 points)",
+      "license": "CC BY-NC-SA 3.0 — NON COMMERCIAL",
+      "commercial": "NON — retirer ou obtenir une licence commerciale TeleGeography",
+      "attribution": "© TeleGeography — submarinecablemap.com",
+      "bundledIn": "plugins/gods-eye-view/data/cable-geo.json, landing-point-geo.json"
+    },
+    {
+      "id": "natural-earth",
+      "title": "Natural Earth — régions physiques (1 046 terrestres + 292 marines)",
+      "license": "Domaine public",
+      "commercial": "oui",
+      "attribution": "Made with Natural Earth (courtoisie)"
+    },
+    {
+      "id": "datasf-neighborhoods",
+      "title": "DataSF Analysis Neighborhoods (41 quartiers de San Francisco)",
+      "license": "PDDL 1.0 (domaine public)",
+      "commercial": "oui",
+      "attribution": "City & County of San Francisco — DataSF (courtoisie)"
+    },
+    {
+      "id": "cctv-ground-heights",
+      "title": "Hauteurs au sol CCTV (3 445 caméras)",
+      "license": "Données de placement précalculées pour Google Photorealistic 3D Tiles",
+      "commercial": "—",
+      "attribution": "Voir README d'origine"
+    }
+  ],
+  "models": [
+    {
+      "id": "airplane.glb",
+      "title": "Boeing 747 — zairiq-123 (Sketchfab)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "« boeing 747 » par zairiq-123, modifié/optimisé pour God's Eye View"
+    },
+    {
+      "id": "jet.glb",
+      "title": "Private Jet — Nick the Name (Sketchfab)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "« Private Jet » par Nick the Name, modifié pour God's Eye View"
+    },
+    {
+      "id": "ship.glb",
+      "title": "Low Poly Cargo Ship — Javier_Fernandez (Sketchfab)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "« Low Poly Cargo Ship » par Javier_Fernandez, optimisé pour God's Eye View"
+    },
+    {
+      "id": "bell206.glb",
+      "title": "Bell 206 JetRanger — terran4627 (Sketchfab)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "« Bell 206 JetRanger » par terran4627, optimisé pour God's Eye View"
+    },
+    {
+      "id": "c172.glb",
+      "title": "Cessna 172 — e737 (Sketchfab)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "« Cessna 172 » par e737, optimisé pour God's Eye View"
+    },
+    {
+      "id": "citation2.glb",
+      "title": "1990 Cessna Citation — BlenderCommunityHead (Sketchfab)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "« 1990 Cessna Citation, Texture Detailed, Exterior » par BlenderCommunityHead, optimisé pour God's Eye View"
+    },
+    {
+      "id": "mq9.glb",
+      "title": "MQ-9 — IProZenoN (Sketchfab)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "« MQ-9 » par IProZenoN, optimisé pour God's Eye View"
+    },
+    {
+      "id": "b789.glb",
+      "title": "Boeing 787-9 — Nobilis 2 (Sketchfab)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "« Boeing 787-9 » par Nobilis 2, optimisé pour God's Eye View"
+    },
+    {
+      "id": "atr72.glb",
+      "title": "ATR 72-600 — Oyan3D (Sketchfab)",
+      "license": "CC BY 4.0",
+      "commercial": "oui",
+      "attribution": "« ATR 72 - 600 » par Oyan3D, optimisé pour God's Eye View"
+    }
+  ],
+  "conditional": [
+    {
+      "id": "newe-earth",
+      "title": "Natural Earth (crédit de courtoisie)",
+      "license": "Domaine public",
+      "commercial": "oui",
+      "attribution": "Natural Earth"
+    },
+    {
+      "id": "bhote-koshi-2026",
+      "title": "Événement Bhote Koshi 2026 (imagerie Vantor + GeoPera)",
+      "license": "CC BY-NC 4.0 — non commercial",
+      "commercial": "non",
+      "attribution": "Vantor Open Data + GeoPera ; terrain © Re:Earth / Mapterhorn (CC BY 4.0)"
+    },
+    {
+      "id": "hm-data",
+      "title": "Données HyperMap locales (OSM, EOX, NASA, USGS, Données Québec, HydroBASINS)",
+      "license": "Voir THIRD_PARTY_NOTICES.md et DISCLAIMER.md",
+      "commercial": "selon chaque source",
+      "attribution": "© OpenStreetMap contributors / OpenMapTiles / OpenFreeMap ; Esri ; EOX (CC BY-NC-SA) ; NASA ; USGS ; © Gouvernement du Québec ; HydroBASINS"
+    }
+  ]
+}

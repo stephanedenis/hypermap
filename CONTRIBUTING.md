@@ -5,11 +5,15 @@ il n'a pas vocation à héberger, redistribuer ou mettre à disposition des donn
 
 ## Règles de contribution
 
-1. **Aucune donnée dans Git** : ne commitez jamais `data/`, `cache/`, `dist/`, `.venv/`, `node_modules/`, des tuiles,
-   images, extractions OSM, données cadastrales, GRHQ, LiDAR, adresses Nominatim ou journaux de cache. Ces dossiers sont
-   ignorés par `.gitignore` ; vérifiez `git status` avant toute proposition.
+1. **Données dans Git** : ne commitez jamais `data/`, `cache/`, `dist/`, `.venv/`, `node_modules/`, des tuiles,
+   images, extractions OSM, données cadastrales, GRHQ, LiDAR, adresses Nominatim ou journaux de cache. **Exception
+   encadrée** : les snapshots tiers de `plugins/gods-eye-view/data/` déjà présents (ODbL, CC BY-NC-SA 3.0 non
+   commercial, etc.) doivent conserver leurs README de licence et être inscrits dans
+   `plugins/gods-eye-view/licenses.json`, `THIRD_PARTY_NOTICES.md` et `docs/GODS_EYE_VIEW_DATA_SOURCES.md` ; ne pas y
+   ajouter de données sans licence compatible, et **retirer TeleGeography pour tout usage commercial**.
 2. **Respect des licences et conditions tierces** : toute nouvelle source de données ou d'imagerie doit être
-   documentée dans `THIRD_PARTY_NOTICES.md` et le README (attribution, licence, lien vers les conditions). Les sources
+   documentée dans `THIRD_PARTY_NOTICES.md`, `plugins/gods-eye-view/licenses.json` (registre de l'interface), le README
+   et, le cas échéant, `plugins/gods-eye-view/features.json` (statut du portage God's Eye View). Les sources
    restrictives ou non redistribuables (ex. Google Maps) doivent être **opt-in**, désactivées par défaut, sans données
    incluses ni téléchargement automatique lors du build standard.
 3. **Pas d'abus** : ne contournez pas les caches, délais (Nominatim ≥ 1 s), en-têtes User-Agent, limites de tuiles, ni le

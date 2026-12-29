@@ -55,6 +55,13 @@ for (const z of manifest.vectors.zooms) {
   if (z.zoom >= 10) ok(Array.isArray(pack.meta.roadLabels) && pack.meta.roadLabels.length > 0, `noms de routes absents dans ${z.url}`);
 }
 
+for (const key of ['railways', 'powerLines']) {
+  if (!manifest[key]) continue;
+  const f = fileFor(manifest[key].url);
+  ok(fs.existsSync(f) && fs.statSync(f).size > 10000, `${key}: fichier absent ou trop petit`);
+  ok((manifest[key].lines || 0) > 100, `${key}: nombre de lignes inattendu (${manifest[key].lines})`);
+}
+
 if (manifest.water) {
   const f = fileFor(manifest.water.maskUrl);
   ok(fs.existsSync(f) && fs.statSync(f).size > 10000, 'masque d\'eau absent ou vide');

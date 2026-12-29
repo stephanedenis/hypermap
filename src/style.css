@@ -307,3 +307,23 @@ kbd { display: inline-block; background: rgba(255, 255, 255, 0.09); border: 1px 
 .search-foot { padding: 7px 9px 4px; font-size: 10px; color: #8599ab; border-top: 1px solid rgba(255, 255, 255, 0.08); margin-top: 4px; line-height: 1.4; }
 .search-result.loading { pointer-events: none; opacity: 0.7; }
 @media (max-width: 760px) { .search-results { max-height: 45vh; } }
+
+
+/* ---------------- Licences, sources et fonctionnalités ---------------- */
+.licenses-card { width: min(920px, calc(100vw - 36px)); }
+.licenses-intro { font-size: 12.4px; color: #c9d9e5; line-height: 1.55; margin: 0 0 14px; }
+.licenses-section { margin: 18px 0 6px; }
+.licenses-section h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #7de2ff; margin: 0 0 8px; }
+.licenses-list { display: flex; flex-direction: column; gap: 6px; }
+.license-row { border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; padding: 8px 10px; background: rgba(255,255,255,0.03); }
+.license-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.license-title { font-size: 12.4px; font-weight: 650; color: #eef5fa; }
+.license-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.lic-pill { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: rgba(125,226,255,0.1); border: 1px solid rgba(125,226,255,0.22); color: #9fe7ff; }
+.lic-pill.warn { background: rgba(255,157,60,0.12); border-color: rgba(255,157,60,0.32); color: #ffc184; }
+.lic-pill.ok { background: rgba(109,220,150,0.1); border-color: rgba(109,220,150,0.28); color: #a9efc0; }
+.license-attr { font-size: 10.8px; color: #9fb4c6; margin-top: 4px; line-height: 1.45; }
+.feature-st { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+.feature-st.port { background: rgba(109,220,150,0.12); color: #a9efc0; border: 1px solid rgba(109,220,150,0.3); }
+.feature-st.part { background: rgba(255,210,90,0.12); color: #ffe0a0; border: 1px solid rgba(255,210,90,0.3); }
+.feature-st.none { background: rgba(255,255,255,0.06); color: #aebdca; border: 1px solid rgba(255,255,255,0.12); }

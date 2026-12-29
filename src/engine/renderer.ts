@@ -9,6 +9,7 @@ import { BasinLayer } from '../layers/basin-layer';
 import { DynamicOverlayLayer, type OverlayRequest, type OverlaySourceMeta } from '../layers/overlay-layer';
 import { HdImageryLayer } from '../layers/hd-imagery-layer';
 import { DetailLayer, type DetailRequest } from '../layers/detail-layer';
+import { NetworksLayer } from '../layers/networks-layer';
 import { Heightfield } from '../sources/heightfield';
 import { fetchBinary, fetchHmpk, fetchImage, fetchJson, pickVectorZoom } from '../sources/dataset';
 import { BasinIndex } from '../sources/basin-index';
@@ -50,6 +51,7 @@ export class HypermapRenderer {
   readonly overlayLayer = new DynamicOverlayLayer();
   readonly hdLayer = new HdImageryLayer();
   readonly detailLayer = new DetailLayer();
+  readonly networksLayer = new NetworksLayer();
   readonly callbacks: RendererCallbacks;
   gl!: WebGL2RenderingContext;
   heightfield!: Heightfield;
@@ -209,6 +211,8 @@ export class HypermapRenderer {
     this.overlayLayer.init(gl, domainDegrees, overlayInfo.sources, notifyData);
     this.hdLayer.init(gl, domainDegrees, overlayInfo.hdImagery ?? { sources: [], maxDistanceKm: 140 }, notifyData);
     this.detailLayer.init(gl, { ...domainDegrees, kLon: this.domain.kLon, kLat: this.domain.kLat, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
+    this.networksLayer.init(gl, { ...domainDegrees, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
+    await this.networksLayer.load({ railways: m.railways?.url, powerLines: m.powerLines?.url }).catch(() => {});
     this.overlayDirty = true;
 
     this.builtinOverlay.getVectorMeta = () => {
@@ -288,6 +292,8 @@ export class HypermapRenderer {
       }
     }
     this.detailLayer.draw(pose, state, env);
+    this.networksLayer.draw(pose, state, env);
+    this.drawCalls += 1;
     if (pack) {
       this.vectors.drawBoundaries(pack, pose, state, env);
       this.drawCalls += 6;
@@ -558,6 +564,10 @@ export class HypermapRenderer {
     return this.detailLayer.status();
   }
 
+  networkStatus(): ReturnType<NetworksLayer['status']> {
+    return this.networksLayer.status();
+  }
+
   hdStatus(): ReturnType<HdImageryLayer['status']> {
     return this.hdLayer.status();
   }
@@ -794,6 +804,7 @@ export class HypermapRenderer {
     this.overlayLayer.dispose();
     this.hdLayer.dispose();
     this.detailLayer.dispose();
+    this.networksLayer.dispose();
     this.terrain.dispose();
     this.vectors.dispose();
     this.basins.dispose();

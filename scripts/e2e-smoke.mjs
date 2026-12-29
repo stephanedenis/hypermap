@@ -61,7 +61,7 @@ try {
     return {
       gpu: hm.renderer.gpuName, glOk: hm.renderer.gl instanceof WebGL2RenderingContext, glError: hm.renderer.gl.getError(),
       canvas: [c.width, c.height], css: [hm.renderer.cssWidth, hm.renderer.cssHeight],
-      plugins: hm.host.infos.map((p) => `${p.id}:${p.status}`), overlays: hm.renderer.overlay.ids(),
+      plugins: hm.host.infos.map((p) => `${p.id}:${p.status}`), overlays: hm.renderer.overlay.ids(), networks: hm.renderer.networkStatus?.() ?? null,
       groups: [...document.querySelectorAll('.ctrl-group')].map((g) => g.dataset.plugin),
       controls: hm.host.controls.length, dem: [hm.manifest.dem.width, hm.manifest.dem.height], water: !!hm.manifest.water, basins: !!hm.manifest.basins,
       exag: hm.store.get('exaggeration'), exagLabel: document.getElementById('exag-value').textContent,
@@ -79,11 +79,11 @@ try {
   check('WebGL2 matériel actif', boot.glOk && boot.glError === 0 && /NVIDIA|AMD|Intel|Apple|Mesa|ANGLE/i.test(boot.gpu), boot.gpu);
   check('MNT 8192×4096 + eau + bassins + rues chargés', boot.dem[0] === 8192 && boot.dem[1] === 4096 && boot.water && boot.basins && boot.streets > 1000 && boot.streetLabels === boot.streets, `${boot.streets} noms de rues`);
   check('Exagération par défaut = 6×', boot.exag === 6 && boot.exagLabel.includes('6'), `valeur ${boot.exag}, affichage ${boot.exagLabel}`);
-  check('9 plugins chargés (6 intégrés + 3 externes)', boot.plugins.length === 9 && boot.plugins.every((p) => p.endsWith(':loaded')), boot.plugins.join(', '));
-  check('Contrôles générés par les plugins', boot.groups.length === 8 && boot.controls >= 29, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
+  check('11 plugins chargés (7 intégrés + 4 externes, dont God’s Eye View)', boot.plugins.length === 11 && boot.plugins.every((p) => p.endsWith(':loaded')) && boot.plugins.some((p) => p.startsWith('gods-eye-view:loaded')) && boot.plugins.some((p) => p.startsWith('networks:loaded')), boot.plugins.join(', '));
+  check('Contrôles générés par les plugins', boot.groups.length === 10 && boot.controls >= 43, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
   check('Imagerie multi-sources (5 + Google en opt-in) + couches optionnelles déclarées', ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs'].every((id) => boot.imagerySources.includes(id)) && boot.imagerySources.every((id) => ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'google'].includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar', `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')}`);
-  check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap'), boot.overlays.join(', '));
+  check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap') && boot.overlays.includes('gods-eye-view-overlay'), boot.overlays.join(', '));
   check('Scène rendue (patches + triangles)', boot.patches > 50 && /M triangles/.test(boot.hud), boot.hud);
 
   // Changement de source d'imagerie à chaud (contrôle select du plugin Altimétrie).
@@ -286,6 +286,15 @@ try {
   await page.waitForFunction(() => { const d = window.hypermap.renderer.detailStatus(); return (d.active && d.zoom === 14) || d.error; }, null, { timeout: 60000 }).catch(() => {});
   const det = await page.evaluate(() => { const hm = window.hypermap; return { ...hm.renderer.detailStatus(), gl: hm.renderer.gl.getError() }; });
   check('Rues locales, ruisseaux, plans d’eau et libellés détaillés actifs (z14)', det.active && det.zoom === 14 && det.roadLines > 500 && det.waterPolygons > 20 && det.labels > 50 && det.gl === 0, det.error ? `erreur : ${det.error}` : `${det.roadLines} rues, ${det.waterwayLines} cours d’eau, ${det.waterPolygons} plans d’eau, ${det.labels} libellés`);
+  // Nouveaux éléments de carte : rails (régionaux + locaux), lignes électriques, sentiers et bâtiments 3D.
+  const net = await page.evaluate(() => { const hm = window.hypermap; return { net: hm.renderer.networkStatus(), det: hm.renderer.detailStatus(), gl: hm.renderer.gl.getError(), state: { railways: hm.store.get('railways'), powerLines: hm.store.get('powerLines'), paths: hm.store.get('paths'), buildings3d: hm.store.get('buildings3d') } }; });
+  check('Chemins de fer, lignes électriques, sentiers et bâtiments 3D', Boolean(net.net?.loaded && net.net.railLines > 1000 && net.net.powerLines > 1000 && net.net.powerMinorLines > 1000 && net.det.railLines > 0 && net.det.pathLines > 0 && net.det.buildings > 0 && net.gl === 0 && net.state.railways === true && net.state.powerLines === true && net.state.buildings3d === true), net.net?.error ? `erreur réseaux : ${net.net.error}` : `rails ${net.net?.railLines} lignes (${net.det.railLines} détaillées), transport ${net.net?.powerLines} + distribution ${net.net?.powerMinorLines}, ${net.det.pathLines} sentiers, ${net.det.buildings} bâtiments 3D`);
+  // Panneau « Licences, sources de données et fonctionnalités » (registre God's Eye View transcrit).
+  await page.locator('#btn-licenses').click();
+  await page.waitForFunction(() => { const el = document.getElementById('licenses-content'); return el && /TeleGeography/.test(el.textContent || '') && /God’s Eye View|God's Eye View/.test(el.textContent || ''); }, null, { timeout: 10000 }).catch(() => {});
+  const licPanel = await page.evaluate(() => { const p = document.getElementById('licenses-panel'); const c = document.getElementById('licenses-content'); return { open: p && !p.classList.contains('hidden'), text: c?.textContent || '', rows: document.querySelectorAll('#licenses-content .license-row').length }; });
+  check('Registre des licences et fonctionnalités God’s Eye View accessible', Boolean(licPanel.open && licPanel.rows >= 40 && /TeleGeography/.test(licPanel.text) && /CC BY-NC-SA 3\.0/.test(licPanel.text) && /OpenStreetMap/.test(licPanel.text) && /NASA FIRMS/.test(licPanel.text)), `${licPanel.rows} entrées (licences + fonctionnalités) dans le panneau`);
+  await page.locator('#licenses-close').click();
   // Fiche de lot cadastral : clic simple sur la carte en mode cadastre.
   await page.mouse.click(820, 520);
   await page.waitForFunction(() => { const c = document.getElementById('lot-card'); return c && !c.classList.contains('hidden') && c.dataset.found && c.dataset.found !== 'pending'; }, null, { timeout: 30000 }).catch(() => {});

@@ -26,6 +26,56 @@ elles sont téléchargées ou construites localement par l'utilisateur.
 des fournisseurs prévalent. Vérifiez-les avant tout usage autre que local et personnel, toute publication ou toute
 redistribution. Voir `DISCLAIMER.md`.
 
+
+## 2 bis. God's Eye View — plugin externe et jeux de données embarqués
+
+Le plugin `plugins/gods-eye-view/` adapte des fonctionnalités de **God's Eye View**
+(https://github.com/BilawalSidhu/gods-eye-view), dont le **code** est sous licence **MIT**
+(© 2026 Bilawal Sidhu — texte dans `plugins/gods-eye-view/LICENSE`). Le registre complet
+transcrit depuis God's Eye View figure dans **`docs/GODS_EYE_VIEW_DATA_SOURCES.md`** et,
+sous forme structurée pour l'interface, dans **`plugins/gods-eye-view/licenses.json`**.
+L'interface expose ce registre via le bouton **⚖ Licences, sources et fonctionnalités**.
+
+**Jeux de données embarqués (licences distinctes du code MIT) :**
+
+| Élément | Fichier | Licence / conditions | Attribution |
+|---|---|---|---|
+| Centres de données (~4 351) | `plugins/gods-eye-view/data/datacenters.geojsonl` | **ODbL 1.0** (extrait OSM) — commercial permis avec attribution + partage à l'identique de la base dérivée | © OpenStreetMap contributors ; voir `data/README-datacenters.md` |
+| Barrages (704) | `plugins/gods-eye-view/data/dams.geojsonl` | **ODbL 1.0** (OpenInfraMap / OSM) | © OpenStreetMap contributors + Open Infrastructure Map ; voir `data/README-dams.md` |
+| Câbles sous-marins (712 câbles + 1 917 points) | `plugins/gods-eye-view/data/cable-geo.json`, `landing-point-geo.json` | **CC BY-NC-SA 3.0 — NON COMMERCIAL** : interdits pour un usage commercial ; retirer ces fichiers ou obtenir une licence de TeleGeography | © TeleGeography — submarinecablemap.com ; voir `data/README-telegeography.md` |
+| satellite.js (SGP4) | `plugins/gods-eye-view/vendor/satellite.es.js` | **MIT** ; © 2013 Shashwat Kandadai, UCSC | voir `vendor/LICENSE-satellite.js.md` |
+
+**Sources live utilisées ou documentées par le plugin** (via le proxy local `/api/gev/*`, cache
+`cache/gev/`, aucune donnée n'est redistribuée) : OpenSky Network (licence recherche/éducation non
+commerciale), **adsb.lol** (ODbL 1.0), AISStream.io (service bêta), **CelesTrak** (données
+gouvernementales américaines, citation demandée : Dr T.S. Kelso), The Space Devs Launch Library 2,
+**USGS** (domaine public), OpenStreetMap Overpass/ALPR (ODbL 1.0), Photon (fair use, ODbL),
+**Nominatim** (ODbL + politique d'usage 1 req/s), Open-Meteo (CC BY 4.0), Google News RSS (usage
+personnel non commercial), GDELT (citation + lien), **NASA FIRMS** (clé `FIRMS_MAP_KEY` requise ;
+reconnaissance NASA EOSDIS FIRMS), TomTom Traffic (clé, conditions TomTom), Google Map Tiles /
+Places (conditions Google Maps), Esri World Imagery (conditions Esri), OSRM FOSSGIS (politique
+d'usage + lien « fix the map »), Radio Browser (PDDL 1.0), Re:Earth/Mapterhorn (CC BY 4.0) /
+EGM2008 (NGA domaine public), flux CCTV publics (Austin, TxDOT, Caltrans, TfL, Ontario 511,
+Fintraffic CC BY 4.0, DriveBC OGL-BC, Tallinn, Tarktee, Warendorf, Live Traffic NSW CC BY 4.0,
+Calgary OGL), GBFS et flux GTFS-Realtime (MBTA/MassDOT, CapMetro, Metro Transit, HSL CC BY 4.0,
+OVapi, Entur NLOD, TransLink CC BY 4.0).
+
+**Modèles 3D d'origine** (non copiés dans HyperMap ; licence **CC BY 4.0** pour chacun :
+`airplane.glb` zairiq-123, `jet.glb` Nick the Name, `ship.glb` Javier_Fernandez, `bell206.glb`
+terran4627, `c172.glb` e737, `citation2.glb` BlenderCommunityHead, `mq9.glb` IProZenoN,
+`b789.glb` Nobilis 2, `atr72.glb` Oyan3D) : attributions complètes dans
+`docs/GODS_EYE_VIEW_DATA_SOURCES.md` et `plugins/gods-eye-view/licenses.json`.
+
+**Autres snapshots documentés** : Natural Earth (domaine public), DataSF Analysis Neighborhoods
+(PDDL 1.0), hauteurs au sol CCTV, événement Bhote Koshi 2026 (Vantor + GeoPera, CC BY-NC 4.0,
+non commercial, non embarqué dans HyperMap).
+
+**Nouveaux calques HyperMap** : chemins de fer (`data/vectors/railways.json`) et lignes
+électriques (`data/vectors/power-lines.json`) issus d'OpenStreetMap / OpenMapTiles / OpenFreeMap
+et Overpass — **© OpenStreetMap contributors, ODbL 1.0** (lignes électriques : crédit OpenInfraMap) ;
+bâtiments 3D, sentiers, traversiers et quais issus des tuiles OpenMapTiles z13–z14 de détail —
+**© OpenStreetMap contributors / OpenMapTiles / OpenFreeMap, ODbL 1.0**.
+
 ## 2. Bibliothèques et outils logiciels
 
 Le code applicatif navigateur n'embarque pas de cadre tiers (DOM/TS natif + WebGL2 ; `earcut` est empaqueté pour la

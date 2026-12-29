@@ -1,0 +1,8 @@
+{
+  "id": "gods-eye-view",
+  "name": "God's Eye View",
+  "version": "1.0.0",
+  "description": "Portage HyperMap des couches clés de God's Eye View : vols ADS-B, vols militaires, séismes, satellites, feux actifs, centres de données, barrages et câbles sous-marins, avec registre des licences et attributions.",
+  "entry": "index.js",
+  "author": "HyperMap / adaptation de God's Eye View (Bilawal Sidhu, MIT)"
+}

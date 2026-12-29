@@ -41,6 +41,7 @@ export function cacheStats(root) {
     detail: 'Tuiles vectorielles de détail (rues, eau, libellés)',
     lots: 'Fiches de lots cadastraux',
     search: 'Recherches géocodées (adresses, cache hors-ligne)',
+    gev: 'God’s Eye View (vols, séismes, satellites, feux)',
   };
   if (fs.existsSync(dir)) {
     let entries = [];

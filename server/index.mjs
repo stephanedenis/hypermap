@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { handleOverlayApi } from './overlay-proxy.mjs';
 import { handleDetailApi } from './detail-proxy.mjs';
 import { handleSearchApi } from './search-proxy.mjs';
+import { handleGevApi } from './gev-proxy.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -135,9 +136,9 @@ const server = http.createServer((req, res) => {
       return;
     }
   }
-  if (urlPath.startsWith('/api/overlay') || urlPath.startsWith('/api/imagery-hd') || urlPath.startsWith('/api/imagery-tile') || urlPath === '/api/detail' || urlPath.startsWith('/api/cache') || urlPath.startsWith('/api/cadastre') || urlPath === '/api/search') {
+  if (urlPath.startsWith('/api/overlay') || urlPath.startsWith('/api/imagery-hd') || urlPath.startsWith('/api/imagery-tile') || urlPath === '/api/detail' || urlPath.startsWith('/api/cache') || urlPath.startsWith('/api/cadastre') || urlPath === '/api/search' || urlPath.startsWith('/api/gev/')) {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    const handler = urlPath === '/api/detail' ? handleDetailApi : urlPath === '/api/search' ? handleSearchApi : handleOverlayApi;
+    const handler = urlPath === '/api/detail' ? handleDetailApi : urlPath === '/api/search' ? handleSearchApi : urlPath.startsWith('/api/gev/') ? handleGevApi : handleOverlayApi;
     handler(req, res, urlObj, ROOT).catch((err) => {
       console.error('[api données]', err);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });

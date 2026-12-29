@@ -61,6 +61,18 @@ const roads: HypermapPlugin = {
   },
 };
 
+const networks: HypermapPlugin = {
+  id: 'networks', name: 'Réseaux, bâtiments 3D', version: '1.0.0',
+  description: 'Chemins de fer, lignes électriques, sentiers et bâtiments extrudés en 3D.',
+  activate(api) {
+    api.controls.add({ id: 'railways', label: 'Chemins de fer', type: 'toggle', order: 1, hint: 'Réseau ferroviaire régional (OpenMapTiles/OSM) + voies détaillées, gares et embranchements à zoom rapproché', get: () => api.state.get('railways'), set: (v) => api.state.set('railways', v) });
+    api.controls.add({ id: 'powerLines', label: 'Lignes électriques', type: 'toggle', order: 2, hint: 'Lignes de transport et de distribution (OSM/Overpass) : transport à toutes échelles, distribution sous 48 km', get: () => api.state.get('powerLines'), set: (v) => api.state.set('powerLines', v) });
+    api.controls.add({ id: 'paths', label: 'Sentiers et voies piétonnes', type: 'toggle', order: 3, hint: 'Sentiers, pistes cyclables, passages piétons, traversiers et quais (détail z13+)', get: () => api.state.get('paths'), set: (v) => api.state.set('paths', v) });
+    api.controls.add({ id: 'buildings3d', label: 'Bâtiments 3D', type: 'toggle', order: 4, hint: 'Bâtiments extrudés selon leur hauteur réelle (OpenMapTiles z14, ≤ 5,5 km) — comme les bâtiments 3D de Google Maps', get: () => api.state.get('buildings3d'), set: (v) => api.state.set('buildings3d', v) });
+    api.controls.add({ id: 'networksNote', label: 'Sources réseaux', type: 'note', order: 5, text: 'Rails, bâtiments et sentiers : © OpenStreetMap contributors / OpenMapTiles / OpenFreeMap (ODbL 1.0). Lignes électriques : © OpenStreetMap contributors (ODbL 1.0), extraites via Overpass.' });
+  },
+};
+
 const places: HypermapPlugin = {
   id: 'places', name: 'Repères', version: '1.0.0',
   description: 'Villes et villages, sommets, altitudes et noms de rues selon le zoom.',
@@ -82,5 +94,5 @@ const navigation: HypermapPlugin = {
 };
 
 export function builtinPlugins(manifest?: Manifest): HypermapPlugin[] {
-  return [altimetryPlugin(manifest), hydro, roads, places, navigation, quebecData];
+  return [altimetryPlugin(manifest), hydro, roads, networks, places, navigation, quebecData];
 }

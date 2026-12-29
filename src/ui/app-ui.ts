@@ -29,6 +29,8 @@ export class AppUI {
   private searchTimer = 0;
   private searchSeq = 0;
   private searchAbort: AbortController | null = null;
+  private licensesData: any = null;
+  private featuresData: any = null;
 
   constructor(deps: { store: Store<AppState>; host: PluginHost; renderer: HypermapRenderer; manifest: Manifest }) {
     this.store = deps.store;
@@ -65,6 +67,10 @@ export class AppUI {
     $('btn-cache').addEventListener('click', () => void this.toggleCachePanel());
     $('cache-close').addEventListener('click', () => this.closeCachePanel());
     $('cache-panel').addEventListener('click', (e) => { if (e.target === $('cache-panel')) this.closeCachePanel(); });
+    $('btn-licenses').addEventListener('click', () => void this.toggleLicensesPanel());
+    $('licenses-close').addEventListener('click', () => this.closeLicensesPanel());
+    $('licenses-panel').addEventListener('click', (e) => { if (e.target === $('licenses-panel')) this.closeLicensesPanel(); });
+    window.addEventListener('hypermap:open-licenses', () => void this.openLicensesPanel());
     $('lot-close').addEventListener('click', () => this.hideLotCard());
     const searchInput = $<HTMLInputElement>('search-input');
     searchInput.addEventListener('input', () => this.onSearchInput());
@@ -478,6 +484,56 @@ export class AppUI {
   private updateOfflineBadge(): void {
     const badge = document.getElementById('offline-badge');
     if (badge) badge.classList.toggle('hidden', navigator.onLine !== false);
+  }
+
+  private closeLicensesPanel(): void { $('licenses-panel').classList.add('hidden'); }
+
+  private async toggleLicensesPanel(): Promise<void> {
+    const panel = $('licenses-panel');
+    if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
+    await this.openLicensesPanel();
+  }
+
+  private async openLicensesPanel(): Promise<void> {
+    const panel = $('licenses-panel');
+    panel.classList.remove('hidden');
+    const content = $('licenses-content');
+    if (this.licensesData && this.featuresData) { this.renderLicensesPanel(content); return; }
+    content.innerHTML = '<p>Chargement du registre des licences…</p>';
+    try {
+      const [licRes, featRes] = await Promise.all([
+        fetch('/plugins/gods-eye-view/licenses.json'),
+        fetch('/plugins/gods-eye-view/features.json'),
+      ]);
+      if (!licRes.ok || !featRes.ok) throw new Error(`HTTP ${licRes.status}/${featRes.status}`);
+      this.licensesData = await licRes.json();
+      this.featuresData = await featRes.json();
+      this.renderLicensesPanel(content);
+    } catch (err) {
+      content.innerHTML = `<p class="lot-empty">Registre des licences indisponible : ${escapeHtml((err as Error).message)}</p>`;
+    }
+  }
+
+  private renderLicensesPanel(content: HTMLElement): void {
+    const lic = this.licensesData || {};
+    const feats = Array.isArray(this.featuresData?.features) ? this.featuresData.features : [];
+    const pills = (commercial: string): string => {
+      const c = String(commercial || '');
+      const cls = /^non|NON/.test(c) ? 'warn' : /selon|conditions|—|partage/.test(c) ? 'part' : 'ok';
+      return `<span class="lic-pill ${cls}">${escapeHtml(c || 'voir licence')}</span>`;
+    };
+    const licRow = (x: any): string => `<div class="license-row"><div class="license-head"><span class="license-title">${escapeHtml(x.title || x.id || '')}</span>${pills(x.commercial)}</div><div class="license-meta"><span class="lic-pill">${escapeHtml(x.license || '')}</span>${x.bundledIn ? `<span class="lic-pill">${escapeHtml(x.bundledIn)}</span>` : ''}</div><div class="license-attr">${escapeHtml(x.attribution || '')}</div></div>`;
+    const section = (title: string, rows: any[]): string => rows?.length ? `<div class="licenses-section"><h3>${escapeHtml(title)}</h3><div class="licenses-list">${rows.map(licRow).join('')}</div></div>` : '';
+    const fClass = (status: string): string => status === 'porté' ? 'port' : status.startsWith('porté') ? 'part' : 'none';
+    const featuresHtml = feats.map((f: any) => `<div class="license-row"><div class="license-head"><span class="license-title">${escapeHtml(f.title || f.id || '')}</span><span class="feature-st ${fClass(String(f.status || ''))}">${escapeHtml(f.status || '')}</span></div><div class="license-attr">${escapeHtml(f.detail || '')}</div></div>`).join('');
+    content.innerHTML = `
+      <p class="licenses-intro">Registre des sources, licences et attributions de <strong>HyperMap</strong> et du portage local de <strong>God’s Eye View</strong> (code MIT de Bilawal Sidhu ; les données et modèles tiers conservent leurs licences propres). Le registre détaillé est aussi dans <code class="cache-cmd">docs/GODS_EYE_VIEW_DATA_SOURCES.md</code>, <code class="cache-cmd">THIRD_PARTY_NOTICES.md</code> et <code class="cache-cmd">DISCLAIMER.md</code>. Les données ne sont pas couvertes par la licence MIT du code ; respectez chaque licence (notamment TeleGeography CC BY-NC-SA 3.0 : usage non commercial ; OSM ODbL : attribution et partage à l’identique).</p>
+      <div class="licenses-section"><h3>Fonctionnalités God’s Eye View — état du portage local</h3><div class="licenses-list">${featuresHtml || '<p class="cache-note">Catalogue indisponible.</p>'}</div></div>
+      ${section('Code et bibliothèques', lic.code || [])}
+      ${section('Sources live', lic.liveSources || [])}
+      ${section('Jeux de données embarqués (licences distinctes du code)', lic.bundledSnapshots || [])}
+      ${section('Modèles 3D d’origine (non copiés dans HyperMap)', lic.models || [])}
+      ${section('Crédits conditionnels et données HyperMap', lic.conditional || [])}`;
   }
 
   private closeCachePanel(): void { $('cache-panel').classList.add('hidden'); }

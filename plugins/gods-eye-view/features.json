@@ -1,0 +1,137 @@
+{
+  "upstream": "God's Eye View (Bilawal Sidhu, MIT) — registre des fonctionnalités et état du portage local HyperMap",
+  "features": [
+    {
+      "id": "map-stack",
+      "title": "Map Stack (Esri, Google Photorealistic 3D, OSM, ion, terrain)",
+      "status": "porté/adapté",
+      "detail": "HyperMap fournit 5 mosaïques locales + Google Satellite en opt-in, imagerie HD native (Google z20, Esri z19, Sentinel z14), relief 3D exagérable et MNT local. Google Photorealistic 3D/Cesium ion non porté (nécessite Cesium + jetons)."
+    },
+    {
+      "id": "flights",
+      "title": "Live Flights (11 000+ avions, OpenSky + adsb.lol)",
+      "status": "porté",
+      "detail": "Vols ADS-B en direct autour de la vue via proxy local /api/gev/flights (adsb.lol, cache 12 s)."
+    },
+    {
+      "id": "military-flights",
+      "title": "Military Flights (ADS-B ambre)",
+      "status": "porté",
+      "detail": "Appareils militaires via /api/gev/mil (adsb.lol, filtre vue)."
+    },
+    {
+      "id": "vessels",
+      "title": "Live Vessels (AISStream)",
+      "status": "non porté",
+      "detail": "Nécessite une clé AISStream et un WebSocket dédié ; hors emprise locale principalement."
+    },
+    {
+      "id": "satellites",
+      "title": "Satellites (catalogue 838+ objets, CelesTrak)",
+      "status": "porté",
+      "detail": "Catalogue actif CelesTrak limité à 900 objets, propagé par SGP4 (satellite.js) via /api/gev/satellites et dessiné sur la vue ; cache disque 2 h."
+    },
+    {
+      "id": "earthquakes",
+      "title": "Earthquakes (USGS 24 h)",
+      "status": "porté",
+      "detail": "Séismes des dernières 24 h via /api/gev/quakes, cercles proportionnels à la magnitude."
+    },
+    {
+      "id": "traffic",
+      "title": "Traffic (simulation + TomTom flux)",
+      "status": "non porté",
+      "detail": "HyperMap affiche déjà le réseau routier détaillé ; TomTom nécessiterait une clé et un proxy dédié."
+    },
+    {
+      "id": "cctv",
+      "title": "CCTV Mesh (~3 600 caméras)",
+      "status": "non porté",
+      "detail": "Catalogues et flux vidéo de villes hors Québec (Austin, Texas, Californie, Londres, Ontario, Finlande, C.-B., Estonie, NSW, Calgary) ; nécessite proxys et UI vidéo dédiés."
+    },
+    {
+      "id": "radio",
+      "title": "Radio (Radio Browser, tuner analogique)",
+      "status": "non porté",
+      "detail": "Lecteur audio et répertoire de stations hors périmètre cartographique local."
+    },
+    {
+      "id": "transit",
+      "title": "Transit (GTFS-Realtime)",
+      "status": "non porté",
+      "detail": "Flux d'opérateurs hors Québec (Boston, Austin, Minneapolis, Helsinki, Pays-Bas, Norvège, Queensland)."
+    },
+    {
+      "id": "bikeshare",
+      "title": "Bikeshare (GBFS)",
+      "status": "non porté",
+      "detail": "Flux d'opérateurs hors Québec."
+    },
+    {
+      "id": "directions",
+      "title": "Directions (OSRM)",
+      "status": "non porté",
+      "detail": "Nécessiterait un service de routage et une UI d'itinéraire ; non prioritaire pour la carte locale."
+    },
+    {
+      "id": "fires",
+      "title": "Active Fires (NASA FIRMS, clé MAP_KEY)",
+      "status": "porté",
+      "detail": "Détections VIIRS 24 h via /api/gev/fires si FIRMS_MAP_KEY est défini côté serveur ; message explicite sinon."
+    },
+    {
+      "id": "space-missions",
+      "title": "Space Missions (Launch Library 2, 30 jours)",
+      "status": "non porté",
+      "detail": "Reconstruction orbitale 3D spécifique à Cesium ; le registre des licences est conservé."
+    },
+    {
+      "id": "installations",
+      "title": "Mapped Installations (OSM militaire, contexte incomplet)",
+      "status": "non porté",
+      "detail": "Requêtes Overpass bornées à la vue ; non prioritaire."
+    },
+    {
+      "id": "alpr",
+      "title": "ALPR (caméras OSM / DeFlock)",
+      "status": "non porté",
+      "detail": "Requêtes Overpass bornées ; le registre des licences est conservé."
+    },
+    {
+      "id": "infrastructure-bundled",
+      "title": "Infrastructures embarquées (datacenters, barrages, câbles sous-marins)",
+      "status": "porté",
+      "detail": "4 351 centres de données (ODbL), 704 barrages (ODbL), 712 câbles TeleGeography (CC BY-NC-SA 3.0 non commercial) dans plugins/gods-eye-view/data."
+    },
+    {
+      "id": "natural-earth",
+      "title": "Natural Earth / quartiers DataSF",
+      "status": "non porté",
+      "detail": "Utilisés par le résolveur vocal global de God's Eye View ; HyperMap a sa propre toponymie locale complète."
+    },
+    {
+      "id": "models",
+      "title": "Modèles 3D GLB (avions, hélicoptères, navire)",
+      "status": "non porté",
+      "detail": "Assets 3D Cesium (CC BY 4.0) non copiés ; HyperMap affiche des bâtiments 3D extrudés OpenMapTiles comme les bâtiments 3D de Google Maps. Licences transcrites dans le registre."
+    },
+    {
+      "id": "cockpit-voice",
+      "title": "Cockpit, voix OpenAI, NVG, AR, détection, analyste, Director, partage de scène",
+      "status": "non porté",
+      "detail": "Fonctions interactives spécifiques à Cesium/OpenAI (clé OpenAI requise) ; hors architecture HyperMap."
+    },
+    {
+      "id": "bhote-koshi",
+      "title": "Événement Bhote Koshi (Népal)",
+      "status": "non porté",
+      "detail": "Scène locale Népal hors emprise; licence CC BY-NC 4.0 transcrite dans le registre."
+    },
+    {
+      "id": "hypermap-layers",
+      "title": "Ajouts HyperMap complémentaires (hors God's Eye View)",
+      "status": "porté",
+      "detail": "Chemins de fer régionaux et détaillés, lignes électriques de transport/distribution, sentiers/ferries/quais, bâtiments 3D extrudés, recherche intelligente, cache hors-ligne et fiche de lot cadastral."
+    }
+  ]
+}
