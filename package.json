@@ -40,7 +40,10 @@
     "ai:detect": ".venv/bin/python scripts/ai/run_detection.py",
     "ai:refine3d": ".venv/bin/python scripts/ai/refine_vegetation.py",
     "ai:season": ".venv/bin/python scripts/ai/seasonal_synthesis.py",
-    "ai:all": ".venv/bin/python scripts/ai/run_detection.py && .venv/bin/python scripts/ai/refine_vegetation.py && .venv/bin/python scripts/ai/seasonal_synthesis.py"
+    "ai:all": ".venv/bin/python scripts/ai/run_detection.py && .venv/bin/python scripts/ai/refine_vegetation.py && .venv/bin/python scripts/ai/seasonal_synthesis.py",
+    "territory:build": "node scripts/py.mjs scripts/data/build_territory.py",
+    "hrdem:fetch": "node scripts/py.mjs scripts/data/fetch_hrdem.py",
+    "hrdem:refine": "node scripts/py.mjs scripts/data/refine_hrdem.py"
   },
   "devDependencies": {
     "@mapbox/vector-tile": "^3.0.0",

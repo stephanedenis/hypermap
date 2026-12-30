@@ -262,15 +262,15 @@ export class DetailLayer {
   private waterwayLines = 0;
   labelList: DetailLabel[] = [];
   private ready = false;
-  private buildingLook = new Map<string, { roof: [number, number, number]; wall: [number, number, number] }>();
+  private buildingLook = new Map<string, { roof: [number, number, number]; wall: [number, number, number]; h?: number }>();
 
   /** Charge les couleurs de toiture/façade échantillonnées (data/3d-model/buildings.json) ; repli procédural sinon. */
-  setBuildingColors(data: { buildings?: Array<{ lon: number; lat: number; roof?: number[]; wall?: number[] }> } | null): void {
+  setBuildingColors(data: { buildings?: Array<{ lon: number; lat: number; roof?: number[]; wall?: number[]; h?: number }> } | null): void {
     this.buildingLook.clear();
     for (const b of data?.buildings ?? []) {
       if (!Array.isArray(b.roof) || !Array.isArray(b.wall)) continue;
       const key = `${b.lon.toFixed(4)},${b.lat.toFixed(4)}`;
-      this.buildingLook.set(key, { roof: [b.roof[0], b.roof[1], b.roof[2]], wall: [b.wall[0], b.wall[1], b.wall[2]] });
+      this.buildingLook.set(key, { roof: [b.roof[0], b.roof[1], b.roof[2]], wall: [b.wall[0], b.wall[1], b.wall[2]], h: Number.isFinite(Number(b.h)) ? Number(b.h) : undefined });
     }
   }
 
@@ -485,9 +485,8 @@ export class DetailLayer {
       if (!b || !Array.isArray(b.rings) || !b.rings.length || b.rings.length > 24) continue;
       let ringPts = 0; for (const r of b.rings) ringPts += Array.isArray(r) ? r.length / 2 : 0;
       if (ringPts > 600) continue;
-      const hKm = Math.min(220, Math.max(0, Number(b.h) || 5)) / 1000;
-      if (hKm <= 0) continue;
-      const mhKm = Math.min(hKm, Math.max(0, Number(b.mh) || 0)) / 1000;
+      const osmH = Math.max(0, Number(b.h) || 5);
+      const osmMh = Math.max(0, Number(b.mh) || 0);
       const d = this.domain;
       const kmRings: { km: number[]; area: number; bbox: [number, number, number, number] }[] = [];
       for (const flat of b.rings) {
@@ -529,6 +528,9 @@ export class DetailLayer {
         const look = this.buildingLook.get(`${clon.toFixed(4)},${clat.toFixed(4)}`);
         const wallCol = look ? look.wall : COLORLESS;
         const roofCol = look ? look.roof : COLORLESS;
+        const hMeters = look?.h && Number.isFinite(look.h) ? Math.min(220, Math.max(1, look.h)) : osmH;
+        const hKm = hMeters / 1000;
+        const mhKm = Math.min(hKm, osmMh / 1000);
         let added = false;
         const allRings = [poly.km, ...poly.holes];
         for (const km of allRings) {

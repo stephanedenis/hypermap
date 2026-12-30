@@ -81,8 +81,8 @@ try {
   check('WebGL2 matériel actif', boot.glOk && boot.glError === 0 && /NVIDIA|AMD|Intel|Apple|Mesa|ANGLE/i.test(boot.gpu), boot.gpu);
   check('MNT 8192×4096 + eau + bassins + rues chargés', boot.dem[0] === 8192 && boot.dem[1] === 4096 && boot.water && boot.basins && boot.streets > 1000 && boot.streetLabels === boot.streets, `${boot.streets} noms de rues`);
   check('Exagération par défaut = 3×', boot.exag === 3 && boot.exagLabel.includes('3'), `valeur ${boot.exag}, affichage ${boot.exagLabel}`);
-  check('12 plugins chargés (7 intégrés + 5 externes, dont God’s Eye View et RealtyAPI)', boot.plugins.length === 12 && boot.plugins.every((p) => p.endsWith(':loaded')) && boot.plugins.some((p) => p.startsWith('gods-eye-view:loaded')) && boot.plugins.some((p) => p.startsWith('realtyapi:loaded')) && boot.plugins.some((p) => p.startsWith('networks:loaded')), boot.plugins.join(', '));
-  check('Contrôles générés par les plugins', boot.groups.length === 11 && boot.controls >= 53, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
+  check('13 plugins chargés (8 intégrés + 5 externes, dont God’s Eye View et RealtyAPI)', boot.plugins.length === 13 && boot.plugins.every((p) => p.endsWith(':loaded')) && boot.plugins.some((p) => p.startsWith('gods-eye-view:loaded')) && boot.plugins.some((p) => p.startsWith('realtyapi:loaded')) && boot.plugins.some((p) => p.startsWith('networks:loaded')), boot.plugins.join(', '));
+  check('Contrôles générés par les plugins', boot.groups.length === 12 && boot.controls >= 67, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
   const fusionInfo = await (await fetch(`${BASE}/api/fusion-tiles/info`)).json().catch(() => ({}));
   check('Imagerie multi-sources (5 + Google en opt-in + fusion locale) + dépôt tuiles privé/quadtree dynamique', ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'fusion'].every((id) => boot.imagerySources.includes(id)) && boot.imagerySources.every((id) => ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'google', 'fusion', 'hypermap', 'hypermap-autumn', 'hypermap-winter', 'hypermap-spring'].includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar' && fusionInfo.dynamicQuadtree === true, `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')} · tuiles privées ${fusionInfo.available ? 'disponibles' : 'absentes'} (${Object.keys(fusionInfo.seasons || {}).join(',') || '—'})`);
@@ -101,11 +101,11 @@ try {
     moduleGroups: [...document.querySelectorAll('.module-group')].map((g) => g.dataset.layerGroup),
     oldPanel: Boolean(document.getElementById('layer-panel')),
     detailOpacity: window.hypermap.store.get('detailOpacity'),
-    defaultOrder: 'basins,vectors,detail,vegetation,networks,boundaries,graticule,labels,godseye,realty,minimap',
+    defaultOrder: 'basins,vectors,detail,vegetation,networks,boundaries,territory,graticule,labels,godseye,realty,minimap',
   }));
   const defaultOrder = layerInit.defaultOrder;
-  const expectedModules = ['altimetry', 'quebec-data', 'hydrography', 'roads', 'networks', 'places', 'graticule', 'minimap', 'gods-eye-view', 'realtyapi'];
-  let layerPanelOk = layerInit.rows === 15 && layerInit.fixed === 4 && layerInit.reorderable === 11 && layerInit.distributedRows === 15 && JSON.stringify(layerInit.moduleSwitches) === JSON.stringify(expectedModules) && JSON.stringify(layerInit.groupSwitches) === JSON.stringify(['socle', 'scene', 'habillage']) && JSON.stringify(layerInit.moduleGroups) === JSON.stringify(['socle', 'scene', 'habillage']) && layerInit.oldPanel === false && layerInit.order === defaultOrder && layerInit.detailOpacity === 1;
+  const expectedModules = ['altimetry', 'quebec-data', 'hydrography', 'roads', 'networks', 'territory', 'places', 'graticule', 'minimap', 'gods-eye-view', 'realtyapi'];
+  let layerPanelOk = layerInit.rows === 16 && layerInit.fixed === 4 && layerInit.reorderable === 12 && layerInit.distributedRows === 16 && JSON.stringify(layerInit.moduleSwitches) === JSON.stringify(expectedModules) && JSON.stringify(layerInit.groupSwitches) === JSON.stringify(['socle', 'scene', 'territoire', 'habillage']) && JSON.stringify(layerInit.moduleGroups) === JSON.stringify(['socle', 'scene', 'territoire', 'habillage']) && layerInit.oldPanel === false && layerInit.order === defaultOrder && layerInit.detailOpacity === 1;
   let layerDetail = `ordre=${layerInit.order}`;
   if (layerPanelOk) {
     await page.locator('[data-layer="networks"] .layer-move[data-move="1"]').click();
@@ -120,7 +120,7 @@ try {
     await page.locator('#layer-reset').click();
     await page.waitForTimeout(220);
     const reset = await page.evaluate(() => ({ order: window.hypermap.store.get('layerOrder'), detailOpacity: window.hypermap.store.get('detailOpacity'), gl: window.hypermap.renderer.gl.getError() }));
-    layerPanelOk = layerPanelOk && upOrder === 'basins,vectors,detail,vegetation,boundaries,networks,graticule,labels,godseye,realty,minimap' && backOrder === defaultOrder && op.value === 0.5 && /50\s*%/.test(op.text || '') && op.gl === 0 && reset.order === defaultOrder && reset.detailOpacity === 1 && reset.gl === 0;
+    layerPanelOk = layerPanelOk && upOrder === 'basins,vectors,detail,vegetation,boundaries,networks,territory,graticule,labels,godseye,realty,minimap' && backOrder === defaultOrder && op.value === 0.5 && /50\s*%/.test(op.text || '') && op.gl === 0 && reset.order === defaultOrder && reset.detailOpacity === 1 && reset.gl === 0;
     layerDetail = `défaut=${defaultOrder} ; réseaux↑=${upOrder.includes('boundaries,networks')} ; opacité=${op.text} ; reset=${reset.order === defaultOrder && reset.detailOpacity === 1}`;
   }
   check('Calques & transparence : ordre par défaut, réordonnancement et opacité', layerPanelOk, layerDetail);
@@ -137,6 +137,37 @@ try {
   await page.waitForTimeout(240);
   const masterReset = await page.evaluate(() => ({ mutedModules: window.hypermap.store.get('mutedModules'), mutedGroups: window.hypermap.store.get('mutedGroups'), hydroChecked: document.querySelector('[data-module-master="hydrography"]').checked, sceneChecked: document.querySelector('[data-group-master="scene"]').checked, gl: window.hypermap.renderer.gl.getError() }));
   check('Interrupteurs maîtres par module et par groupe (calques distribués)', Boolean(masterModOff.mutedModules === 'hydrography' && masterModOff.mutedGroups === '' && masterModOff.basinsOpacity === 1 && masterModOff.moduleMuted && masterModOff.switchChecked === false && masterModOff.gl === 0 && masterGroupOff.mutedGroups === 'scene' && masterGroupOff.groupMuted && masterGroupOff.networksMuted && masterGroupOff.sceneSwitch === false && masterGroupOff.gl === 0 && masterReset.mutedModules === '' && masterReset.mutedGroups === '' && masterReset.hydroChecked && masterReset.sceneChecked && masterReset.gl === 0), `module=${masterModOff.mutedModules} (opacité conservée ${masterModOff.basinsOpacity}) ; groupe=${masterGroupOff.mutedGroups} ; reset=${masterReset.mutedModules || '—'}/${masterReset.mutedGroups || '—'}`);
+
+  // Module Territoire (hôpitaux, découpages, socio-éco, écoles) : contrôles, overlay, données locales et bascules.
+  const territoryState = await page.evaluate(async () => {
+    const hm = window.hypermap;
+    const controls = [...document.querySelectorAll('.ctrl-group[data-plugin="territory"] .ctrl')].map((e) => e.dataset.control);
+    const hasData = Boolean(await fetch('/data/territory/hospitals.json').then((r) => r.ok).catch(() => false));
+    return { controls, hasData, overlays: hm.renderer.overlay.ids(), gl: hm.renderer.gl.getError() };
+  });
+  await page.locator('[data-control="territory/schools"] .ctrl-toggle').click();
+  await page.locator('[data-control="territory/socioChoropleth"] .ctrl-toggle').click();
+  await page.waitForTimeout(350);
+  const territoryToggles = await page.evaluate(() => ({ schools: window.hypermap.store.get('schools'), choropleth: window.hypermap.store.get('socioChoropleth'), gl: window.hypermap.renderer.gl.getError() }));
+  await page.locator('[data-control="territory/schools"] .ctrl-toggle').click();
+  await page.locator('[data-control="territory/socioChoropleth"] .ctrl-toggle').click();
+  const territoryOk = territoryState.controls.length === 6 && territoryState.controls.includes('territory/hospitals') && territoryState.controls.includes('territory/adminBoundaries') && territoryState.controls.includes('territory/socioChoropleth') && territoryState.overlays.includes('territory-overlay') && territoryState.overlays.includes('territory-card') && territoryState.gl === 0 && territoryToggles.schools === true && territoryToggles.choropleth === true && territoryToggles.gl === 0;
+  check('Module Territoire : hôpitaux, découpages administratifs, socio-économique et écoles', Boolean(territoryOk), `6 contrôles, overlay territoire, données locales ${territoryState.hasData ? 'chargées' : 'absentes (npm run territory:build)'}`);
+
+  // Relief LiDAR HRDEM 1 m local : bascule des normales haute résolution et hauteurs 3D raffinées.
+  const hasHrdem = await page.evaluate(async () => Boolean(await fetch('/data/hrdem/meta.json').then((r) => r.ok).catch(() => false)));
+  const hrdemToggle = page.locator('[data-control="altimetry/hrdemRelief"] .ctrl-toggle');
+  let hrdemOk = true;
+  if (hasHrdem) {
+    await hrdemToggle.click();
+    await page.waitForTimeout(200);
+    const off = await page.evaluate(() => ({ v: window.hypermap.store.get('hrdemRelief'), gl: window.hypermap.renderer.gl.getError() }));
+    await hrdemToggle.click();
+    await page.waitForTimeout(200);
+    const on = await page.evaluate(() => ({ v: window.hypermap.store.get('hrdemRelief'), gl: window.hypermap.renderer.gl.getError() }));
+    hrdemOk = off.v === false && off.gl === 0 && on.v === true && on.gl === 0;
+  }
+  check('Relief LiDAR HRDEM 1 m local : normales haute résolution et hauteurs 3D raffinées', Boolean(hrdemOk), hasHrdem ? 'HRDEM chargé (normales 1 m, DTM/DSM/nDSM locaux)' : 'HRDEM absent localement (npm run hrdem:fetch && npm run hrdem:refine)');
 
   // Changement de source d'imagerie à chaud (contrôle select du plugin Altimétrie).
   // Les noms de lacs et rivières peuvent être désactivés séparément.

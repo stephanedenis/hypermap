@@ -1,5 +1,6 @@
 import type { HypermapPlugin } from '../plugin-api';
 import type { Manifest } from '../types';
+import { territoryPlugin } from './territory';
 
 function altimetryPlugin(manifest?: Manifest): HypermapPlugin {
   const sources = manifest?.imagery?.sources ?? [];
@@ -40,6 +41,7 @@ function altimetryPlugin(manifest?: Manifest): HypermapPlugin {
       api.controls.add({ id: 'masterSharpness', label: 'Netteté HyperMap', type: 'slider', order: 7, min: 0, max: 1, step: 0.05, format: pct, hint: 'Accentuation locale (unsharp mask) des tuiles HD de la source HyperMap Master', get: () => Number(api.state.get('masterSharpness') ?? 0.45), set: (v) => { api.state.set('masterSharpness', v); api.state.set('masterProfile', 'custom'); } });
       api.controls.add({ id: 'masterContrast', label: 'Contraste HyperMap', type: 'slider', order: 8, min: 0, max: 1, step: 0.05, format: pct, hint: 'Contraste de l’imagerie HyperMap Master', get: () => Number(api.state.get('masterContrast') ?? 0.18), set: (v) => { api.state.set('masterContrast', v); api.state.set('masterProfile', 'custom'); } });
       api.controls.add({ id: 'masterSaturation', label: 'Saturation HyperMap', type: 'slider', order: 9, min: 0.5, max: 1.5, step: 0.05, format: (v) => `${v.toFixed(2)} ×`, hint: 'Saturation chromatique de l’imagerie HyperMap Master', get: () => Number(api.state.get('masterSaturation') ?? 1.08), set: (v) => { api.state.set('masterSaturation', v); api.state.set('masterProfile', 'custom'); } });
+      api.controls.add({ id: 'hrdemRelief', label: 'Relief LiDAR HRDEM 1 m (local)', type: 'toggle', order: 10, hint: 'Normales haute résolution HRDEM/CanElevation 1 m sur la zone Montréal (relief, pentes et ombrage plus fins) — nécessite npm run hrdem:fetch', get: () => api.state.get('hrdemRelief') !== false, set: (v) => api.state.set('hrdemRelief', v) });
     },
   };
 }
@@ -117,5 +119,5 @@ const navigation: HypermapPlugin = {
 };
 
 export function builtinPlugins(manifest?: Manifest): HypermapPlugin[] {
-  return [altimetryPlugin(manifest), hydro, roads, networks, places, navigation, quebecData];
+  return [altimetryPlugin(manifest), hydro, roads, networks, territoryPlugin(), places, navigation, quebecData];
 }

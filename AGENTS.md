@@ -42,7 +42,7 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 67 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 69 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
@@ -50,6 +50,9 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm run imagery:fuse:selftest` | Autotest Python : vignettage synthétique, recalage sous-pixel, harmonisation couleur |
 | `npm run sources:plan` | Audit de couverture HD + découverte STAC Sentinel-2/Sentinel-1 + cellules prioritaires + historique (`cache/source-plan/`) |
 | `npm run annotations:plan` | File d’annotation/détection d’objets à reconstruire (cellules prioritaires + revues 3D) → `cache/annotation-queue/queue.json` |
+| `npm run territory:build` | Hôpitaux OSM + découpages MERN + socio-économique MAMH + écoles MEQ/INSPQ → `data/territory/` |
+| `npm run hrdem:fetch` | Extrait HRDEM LiDAR 1 m (DTM/DSM/nDSM/normales) Montréal → `data/hrdem/` |
+| `npm run hrdem:refine` | Raffine hauteurs 3D arbres/bâtiments via nDSM HRDEM |
 | `npm run data:3d` | Reconstruit `data/3d-model/` : végétation 3D multi-sources + couleurs toiture/façade des bâtiments 3D |
 | `npm run ai:detect` | Segmentation SegFormer + profondeur Depth Anything V2 + détection Grounding DINO (GPU 1) → `cache/ai/detections/`, `data/3d-model/ai-detections.json` |
 | `npm run ai:refine3d` | Filtre la végétation 3D par masque IA/profondeur, confiance fusionnée → `data/3d-model/vegetation.json` |
@@ -85,7 +88,8 @@ scripts/ai/              run_detection.py (SegFormer/Depth/Grounding DINO), refi
   overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, montagnes/collines, eau, bassins, rues)
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
   overlays/                OverlayManager + BuiltinOverlay (libellés + pastilles de signets)
-  plugins/builtins.ts      7 plugins intégrés (altimétrie, hydrographie, voirie, réseaux/bâtiments 3D, repères, navigation, données Québec)
+  plugins/territory.ts     module Territoire : hôpitaux, découpages administratifs, socio-économique, écoles, fiche au clic
+  plugins/builtins.ts      8 plugins intégrés (altimétrie, hydrographie, voirie, réseaux/bâtiments 3D, territoire, repères, navigation, données Québec)
   ui/app-ui.ts             DOM : HUD, préréglages, contrôles, recherche intelligente, cache, fiche de lot, aide
 plugins/                   plugins externes (sunlight, graticule, minimap, gods-eye-view + data licenciées + licenses.json/features.json, realtyapi)
 config/region.json         emprise, résolutions, zooms, préréglages caméra
@@ -103,7 +107,7 @@ server/env.mjs             chargement local de .env (ignoré, valeurs jamais jou
 scripts/cache.mjs          CLI cache:stats / cache:preload (Chrome headless) / cache:clear
 server/detail-proxy.mjs    tuiles OpenFreeMap z12–z14 → rues, rails, sentiers, ruisseaux, eau, bâtiments 3D, libellés (/api/detail)
 data/                      données de base locales, généré, ignoré par Git
-cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, overlays, detail, lots, search, gev, realty, season-model, source-plan, annotation-queue, bookmarks, ai), ignoré par Git
+cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, overlays, detail, lots, search, gev, realty, season-model, source-plan, annotation-queue, bookmarks, ai, territory, hrdem), ignoré par Git
 ```
 
 ### Invariants et pièges à connaître
@@ -215,7 +219,7 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   orthophotos actuelles ; pistes HRDEM/LiDAR, drone SfM, stéréo satellite). `build-imagery.py` garde `derived` hors de
   la liste des sources téléchargées et conserve l’ordre du manifeste (`all_sources`). `npm run imagery:fuse:selftest`
   doit passer ; ne pas mettre de données dérivées dans le dépôt public.
-- **Source HyperMap Master (paramétrable)** : source dérivée `hypermap` (alias de `fusion` dans `config/region.json`, bitmap `imagery-fusion.jpg`) + route `/api/imagery-tile/hypermap/<z>/<x>/<y>` (maxZoom 20) dans `server/overlay-proxy.mjs` : dépôt privé `real` → cache local Google (jamais d'appel Google pour cette source) → Esri → repli z20 quadrant Esri z19 agrandi (`scripts/lib/upscale_tile_quadrant.py`, cache `cache/hd-tiles/hypermap/`) ; rehaussement shader terrain `uMaster*` (`masterProfile` natural/ultra/analytic/custom, `masterSharpness`, `masterContrast`, `masterSaturation`) et contrôles dans *Altimétrie* (60 contrôles au total). Provenance : `GET /api/hypermap/master/info` (`masterProvenance`) compte les tuiles par origine (repo/google-local/esri/esri-upscaled), 20 dernières et politique ; persistée dans `cache/hd-tiles/hypermap/provenance.json` (débounce 400 ms). Doc : `docs/HYPERMAP_MASTER.md`. Ne pas ajouter d'appel Google amont dans cette source ; conserver le repli Esri et les limites de résolution.
+- **Source HyperMap Master (paramétrable)** : source dérivée `hypermap` (alias de `fusion` dans `config/region.json`, bitmap `imagery-fusion.jpg`) + route `/api/imagery-tile/hypermap/<z>/<x>/<y>` (maxZoom 20) dans `server/overlay-proxy.mjs` : dépôt privé `real` → cache local Google (jamais d'appel Google pour cette source) → Esri → repli z20 quadrant Esri z19 agrandi (`scripts/lib/upscale_tile_quadrant.py`, cache `cache/hd-tiles/hypermap/`) ; rehaussement shader terrain `uMaster*` (`masterProfile` natural/ultra/analytic/custom, `masterSharpness`, `masterContrast`, `masterSaturation`) et contrôles dans *Altimétrie* (67 contrôles au total). Provenance : `GET /api/hypermap/master/info` (`masterProvenance`) compte les tuiles par origine (repo/google-local/esri/esri-upscaled), 20 dernières et politique ; persistée dans `cache/hd-tiles/hypermap/provenance.json` (débounce 400 ms). Doc : `docs/HYPERMAP_MASTER.md`. Ne pas ajouter d'appel Google amont dans cette source ; conserver le repli Esri et les limites de résolution.
 - **Imagerie multi-sources** : `manifest.imagery.sources` liste 5 mosaïques par défaut (`esri`, `s2cloudless-2025`,
   `s2cloudless-2020`, `gibs`, `usgs`) + `google` en opt-in local + `fusion` dérivée locale (conditions Google Maps, ne pas redistribuer, tuiles
   natives jusqu’à z20, `optIn: true` dans `config/region.json`). `TerrainLayer` garde un cache `Map<id, WebGLTexture>` ; `state.imagerySource`
@@ -318,6 +322,8 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   comme des observations réelles ; ne pas télécharger de nouveaux modèles sans accord (accord utilisateur donné pour cette
   chaîne ; vérifier licences).
 - **Signets & lieux enregistrés Google Maps** : `server/bookmarks.mjs` expose `/api/bookmarks` (GET/POST/PUT/DELETE), `/api/bookmarks/lists`, `/api/bookmarks/import` (Saved Places JSON/GeoJSON, KML, CSV) et `/api/bookmarks/export?format=kml|geojson|csv` ; stockage local `cache/bookmarks/bookmarks.json` (ignoré par Git, cross-origin refusé). UI : bouton 🔖 `#btn-bookmarks`, panneau `#bookmarks-panel` (AppUI `loadBookmarks/renderBookmarksPanel/onBookmarksClick/onBookmarksSubmit/importBookmarkFile`), repères ★ dans `BuiltinOverlay.bookmarks` ; clic Aller = `camera.flyToLonLat` + restauration vue/exagération/source. Google n'expose pas d'API publique pour les listes « Enregistrés » d'un compte : l'accès se fait par import Google Takeout et export KML (Google My Maps)/GeoJSON/CSV ; ne pas prétendre à une synchronisation bidirectionnelle. Doc `docs/BOOKMARKS.md` ; tests `tests/unit/bookmarks.test.ts` + contrôle e2e « Signets ».
+- **Territoire, santé & socio-économique** : `src/plugins/territory.ts` (builtin id `territory`, groupe `territoire`, calque overlay2d `territory`/opacité `territoryOpacity`, overlays `territory-overlay` + `territory-card`). Données locales `data/territory/` via `scripts/data/build_territory.py` (`npm run territory:build`, bruts `cache/territory/`) : hôpitaux OSM (427), découpages MERN SDA 100k simplifiés RDP (17 régions, 110 MRC, 1419 municipalités), socio MAMH 2025 (1291 municipalités : population, superficie, densité, finances : RFU, évaluations, part résidentielle, RFU/unité, indice RFU), écoles MEQ/INSPQ 2025-2026 (2475, IMSE/SFR + rangs déciles). Contrôles : `hospitals`, `schools`, `adminBoundaries`, `socioChoropleth`, `socioIndicator` (population/densityPerKm2/evalMoyenneResidence/rfuParUnite/indiceRfu), `territoryNote` (67 contrôles au total). Overlay mis en cache hors-écran par signature de caméra/état (ne pas retirer le cache : sinon ~20 ms/frame) ; polygones plafonnés 8 anneaux/160 pts ; clic `hypermap:map-click` → fiche municipalité/hôpital/école. Groupe `territoire` = 4ᵉ groupe maître. Doc `docs/TERRITORY.md` ; tests `tests/unit/territory.test.ts` + e2e.
+- **Relief LiDAR HRDEM 1 m local** : `scripts/data/fetch_hrdem.py` (`npm run hrdem:fetch`) lit les COG HRDEM CanElevation (`hrdem-lidar`, projet `QC-600023_52_CMM_2024-1m`, DTM/DSM 1 m) en fenêtré via rasterio, calcule DTM/nDSM/normales/pente/hillshade → `data/hrdem/` (`.f16` ligne 0 = sud, `normal.png`, `meta.json`). `scripts/data/refine_hrdem.py` (`npm run hrdem:refine`) applique le nDSM : 1569 arbres et 141 bâtiments mis à jour (`heightSource=hrdem-ndsm`, `hOsm` conservé ; `DetailLayer.setBuildingColors` applique `look.h`). `TerrainLayer.setHrdem` charge `normal.png` (unité 9, `uHrdemNormal/uHrdemRect/uHrdemOn`) et remplace les normales du MNT dans la zone HRDEM ; contrôle Altimétrie `hrdemRelief` (défaut true ; sans effet si données absentes). Emprise Montréal centre ; autre zone : modifier `BBOX/ITEM_ID/URLs` dans le script. Licence CanElevation attribution requise ; sorties locales non publiées. Doc `docs/RELIEF_HRDEM.md`.
 - **Recherche intelligente** : `server/search-proxy.mjs` construit un index mémoire (toponymie complète + rues
   regroupées par nom) : normalisation accents/apostrophes/tirets, abréviations (`st`→saint, `boul`→boulevard, `mt`→mont),
   préfixes de mots, petite faute de frappe, classement pertinence/population/proximité. `/api/search?q=&lat=&lon=&online=0|1`
@@ -403,6 +409,8 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 | Bâtiments 3D colorés | Empreintes/hauteurs OSM z14 + orthomosaïque fusionnée | `scripts/data/build_3d_buildings.mjs` + `sample_building_colors.py` (`npm run data:3d`) | `data/3d-model/buildings.json` (local) |
 | Détections/segmentation IA locale | SegFormer b0, Depth Anything V2 Small, Grounding DINO tiny | `scripts/ai/run_detection.py` (`npm run ai:detect`) + `refine_vegetation.py` | `cache/ai/detections/` + `data/3d-model/ai-detections.json` (locaux) |
 | Orthomosaïques saisonnières IA simulées | Orthomosaïque Esri locale + SD-Turbo fp16 | `scripts/ai/seasonal_synthesis.py` (`npm run ai:season`) | `cache/ai/seasonal/<saison>/ortho.jpg` + tuiles z16–z17 (local) |
+| Territoire (santé, admin, socio-éco, écoles) | OSM Overpass, MERN SDA 100k, MAMH, MEQ/INSPQ | `scripts/data/build_territory.py` (`npm run territory:build`) | `data/territory/*.json` (local) |
+| Relief LiDAR HRDEM 1 m | CanElevation/HRDEM (NRCan, LiDAR Québec) | `scripts/data/fetch_hrdem.py` + `refine_hrdem.py` (`npm run hrdem:fetch|hrdem:refine`) | `data/hrdem/*` (local) |
 | Modèle de scène saisonnier multi-années | Mosaïques 2020/2025/GIBS/Esri/Google local, MNT, masque d'eau | `scripts/data/build_season_model.py` (`npm run season:model`) | `cache/season-model/season-model.npz` (20 canaux float16) + `index.json` |
 | Orthomosaïque fine locale | tuiles HD en cache | `fuse_imagery.py ortho [--publish]` | `data/ortho/*` + `cache/hd-tiles/fusion/<z>/` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
@@ -428,14 +436,14 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 
 ## Tests et vérification
 
-- `npm test` : 53 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
+- `npm test` : 55 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
   OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, aspect en degrés, URL WMS/ArcGIS, HD et
   tuiles natives ; cache local : racine/env, sous-dossiers, statistiques ; recherche : normalisation, abréviations,
-  score ; signets (parse Saved Places GeoJSON/KML/CSV, URLs Google Maps, exports KML/GeoJSON/CSV) ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D, modules/groupes et interrupteurs maîtres ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
+  score ; territoire (codes géographiques, point dans polygone, rampe choroplèthe) ; signets (parse Saved Places GeoJSON/KML/CSV, URLs Google Maps, exports KML/GeoJSON/CSV) ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D, modules/groupes et interrupteurs maîtres ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 67 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 60 contrôles, occlusion terrain des libellés 2D à vue rasante, provenance HyperMap Master, signets/import Google Takeout/export KML, sources saisonnières IA simulées, végétation 3D reconstituée, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques distribués par module avec interrupteurs maîtres module/groupe, réordonnancement/opacité, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 69 points
+  (WebGL2 matériel, 13 plugins / 12 groupes / 67 contrôles, occlusion terrain des libellés 2D à vue rasante, provenance HyperMap Master, module Territoire (hôpitaux/admin/socio/écoles), relief HRDEM 1 m, signets/import Google Takeout/export KML, sources saisonnières IA simulées, végétation 3D reconstituée, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques distribués par module avec interrupteurs maîtres module/groupe, réordonnancement/opacité, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

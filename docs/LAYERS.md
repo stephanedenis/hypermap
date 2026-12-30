@@ -66,7 +66,7 @@ Le bouton **Réinitialiser** restaure `layerOrder` et toutes les opacités de ca
 - `moveLayerInStage` déplace d’un cran dans un stade ; `moveLayerRelative` gère le glisser-déposer borné au même stade.
 - `OverlayManager.draw(frame, order, opacities)` trie les overlays via `overlayIdToLayerId` et applique
   `ctx.globalAlpha` par overlay.
-- `Renderer.tick` trie les 6 passes WebGL par rang dans `state.layerOrder` et transmet l’opacité de chaque passe
+- `Renderer.tick` trie les 6 passes WebGL + 6 overlays 2D par rang dans `state.layerOrder` et transmet l’opacité de chaque passe
   (`drawOutline`, `drawRivers`/`drawRoads`, `draw`, `drawBoundaries`, shader `uOpacity` pour l’eau et les bâtiments).
 - `layerOrder` et les opacités `*Opacity` sont génériquement encodés dans le permalien (booléens/nombres/chaînes) ;
   `layerOrder` est validé/normalisé à la lecture.
@@ -84,7 +84,7 @@ Corrections apportées lors de cette revue :
   GRHQ → LiDAR (ne pas factoriser les fusions GLSL, voir AGENTS).
 - **Imagerie/HD** : les sources HD incluent désormais `fusion` et `fusion-summer/autumn/winter/spring` (dépôt privé,
   quadtree dynamique, repli Esri) ; documents et tests unitaires alignés.
-- **Compteurs** : 60 contrôles (11 groupes, 12 plugins), **53 tests unitaires**, **67 vérifications e2e**.
+- **Compteurs** : 67 contrôles (12 groupes, 13 plugins), **55 tests unitaires**, **69 vérifications e2e**.
 - **Toponymie** : `data/labels/toponyms.json` ≈ 11 Mo avec `altM` sur les lacs (table des données corrigée).
 
 ## 5. Vérification

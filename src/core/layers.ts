@@ -10,7 +10,7 @@ export type LayerStage = 'terrain' | 'webgl' | 'overlay2d';
 export type LayerOpacityKey =
   | 'hdOpacity' | 'cadastreOpacity' | 'grhqOpacity' | 'lidarOpacity'
   | 'basinsOpacity' | 'vectorsOpacity' | 'detailOpacity' | 'vegetationOpacity' | 'networksOpacity' | 'boundariesOpacity'
-  | 'graticuleOpacity' | 'labelsOpacity' | 'godsEyeOpacity' | 'realtyOpacity' | 'minimapOpacity';
+  | 'graticuleOpacity' | 'labelsOpacity' | 'godsEyeOpacity' | 'realtyOpacity' | 'territoryOpacity' | 'minimapOpacity';
 
 export interface LayerSpec {
   id: string;
@@ -28,7 +28,7 @@ export interface LayerSpec {
 }
 
 
-export type LayerGroupId = 'socle' | 'scene' | 'habillage';
+export type LayerGroupId = 'socle' | 'scene' | 'territoire' | 'habillage';
 
 export interface LayerGroupSpec {
   id: LayerGroupId;
@@ -40,6 +40,7 @@ export interface LayerGroupSpec {
 export const LAYER_GROUPS: readonly LayerGroupSpec[] = [
   { id: 'socle', label: 'Socle — imagerie, relief & données', hint: 'Imagerie/altimétrie et couches Données Québec (shader du terrain)' },
   { id: 'scene', label: 'Scène 3D — eau, voirie, réseaux & objets', hint: 'Passes WebGL réordonnables et paramètres 3D' },
+  { id: 'territoire', label: 'Territoire — santé, administration & socio-économie', hint: 'Hôpitaux, découpages administratifs, socio-économique, écoles' },
   { id: 'habillage', label: 'Habillage — repères, capteurs & outils', hint: 'Overlays 2D, plugins et outils de navigation' },
 ];
 
@@ -55,6 +56,7 @@ export const LAYER_MODULES: readonly LayerModuleSpec[] = [
   { id: 'hydrography', group: 'scene' },
   { id: 'roads', group: 'scene' },
   { id: 'networks', group: 'scene' },
+  { id: 'territory', group: 'territoire' },
   { id: 'places', group: 'habillage' },
   { id: 'graticule', group: 'habillage' },
   { id: 'minimap', group: 'habillage' },
@@ -80,6 +82,7 @@ export const LAYERS: readonly LayerSpec[] = [
   { id: 'boundaries', label: 'Frontières', hint: 'Frontières internationales et provinciales/États', stage: 'webgl', opacityKey: 'boundariesOpacity', defaultOpacity: 1, moduleId: 'roads' },
 
   // --- Stade 2D : canvas superposé au-dessus de la scène WebGL.
+  { id: 'territory', label: 'Territoire, santé & socio-éco', hint: 'Hôpitaux, découpages administratifs, choroplèthe socio-économique et écoles (clic pour fiche)', stage: 'overlay2d', opacityKey: 'territoryOpacity', defaultOpacity: 1, overlayId: 'territory-overlay', moduleId: 'territory' },
   { id: 'graticule', label: 'Graticule', hint: 'Méridiens et parallèles (plugin Graticule)', stage: 'overlay2d', opacityKey: 'graticuleOpacity', defaultOpacity: 1, overlayId: 'graticule-lines', moduleId: 'graticule' },
   { id: 'labels', label: 'Repères et libellés', hint: 'Villes, montagnes, eau, bassins, rues, échelle et curseur', stage: 'overlay2d', opacityKey: 'labelsOpacity', defaultOpacity: 1, overlayId: 'builtin-labels', moduleId: 'places' },
   { id: 'godseye', label: "God's Eye View", hint: 'Vols, séismes, satellites, feux, infrastructures (plugin God’s Eye View)', stage: 'overlay2d', opacityKey: 'godsEyeOpacity', defaultOpacity: 1, overlayId: 'gods-eye-view-overlay', moduleId: 'gods-eye-view' },

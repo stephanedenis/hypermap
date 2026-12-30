@@ -37,12 +37,14 @@ describe('registre des calques', () => {
 
   it('distribue chaque calque dans un module et un groupe avec interrupteurs maîtres', () => {
     expect(LAYERS.every((l) => LAYER_BY_MODULE[l.moduleId]?.includes(l))).toBe(true);
-    expect(new Set(LAYERS.map((l) => l.moduleId)).size).toBe(10);
-    expect(LAYER_GROUPS.map((g) => g.id)).toEqual(['socle', 'scene', 'habillage']);
+    expect(new Set(LAYERS.map((l) => l.moduleId)).size).toBe(11);
+    expect(LAYER_GROUPS.map((g) => g.id)).toEqual(['socle', 'scene', 'territoire', 'habillage']);
     expect(LAYER_MODULES.every((m) => LAYER_GROUPS.some((g) => g.id === m.group))).toBe(true);
     expect(moduleHasLayers('altimetry')).toBe(true);
     expect(moduleHasLayers('quebec-data')).toBe(true);
     expect(moduleHasLayers('sunlight')).toBe(false);
+    expect(moduleHasLayers('territory')).toBe(true);
+    expect(moduleGroup('territory')).toBe('territoire');
     expect(moduleGroup('hydrography')).toBe('scene');
     expect(moduleGroup('quebec-data')).toBe('socle');
     expect(moduleGroup('altimetry')).toBe('socle');
@@ -65,6 +67,7 @@ describe('registre des calques', () => {
     expect(overlayIdToLayerId('graticule-lines')).toBe('graticule');
     expect(overlayIdToLayerId('gods-eye-view-overlay')).toBe('godseye');
     expect(overlayIdToLayerId('realtyapi-overlay')).toBe('realty');
+    expect(overlayIdToLayerId('territory-overlay')).toBe('territory');
     expect(overlayIdToLayerId('minimap')).toBe('minimap');
     expect(overlayIdToLayerId('inconnu')).toBeNull();
     expect(layerOpacity({ detailOpacity: 0.35 }, 'detail')).toBeCloseTo(0.35);

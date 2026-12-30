@@ -43,6 +43,7 @@ export function cacheStats(root) {
     'source-plan': 'Plan d’approvisionnement images sources & priorités de détection',
     'annotation-queue': 'File d’annotation et de détection d’objets à reconstruire',
     bookmarks: 'Signets et lieux enregistrés (locaux + import Google Takeout)',
+    territory: 'Données brutes territoire (découpages, socio, écoles, hôpitaux)',
     detail: 'Tuiles vectorielles de détail (rues, eau, libellés)',
     lots: 'Fiches de lots cadastraux',
     search: 'Recherches géocodées (adresses, cache hors-ligne)',

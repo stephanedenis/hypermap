@@ -168,6 +168,7 @@ export class HypermapRenderer {
     const [imagery, basinColorImage, waterMaskImage] = await Promise.all([imageryP, basinColorP, waterMaskP]);
     this.heightfield = new Heightfield(heightBuf, m.dem.width, m.dem.height, m.dem.minMeters, m.dem.maxMeters);
     this.terrain.init(gl, m, heightBuf, normalBuf, imagery, basinColorImage, waterMaskImage);
+    void (async () => { try { const r = await fetch('/data/hrdem/meta.json'); if (!r.ok) return; const meta = await r.json(); const img = await fetchImage('/data/hrdem/normal.png'); this.terrain.setHrdem(meta, img, this.domain); } catch { /* HRDEM local absent */ } })();
     this.vectors.init(gl, this.domain.widthKm, this.domain.heightKm);
     this.vectors.onError = (msg) => this.callbacks.onNotice?.(msg);
     this.basins.init(gl, this.domain.widthKm, this.domain.heightKm);
@@ -377,9 +378,16 @@ export class HypermapRenderer {
       const occluded = visible ? terrainOccluded(x, y, z) : false;
       return { x: p.x, y: p.y, visible, depth: p.ndcZ, occluded };
     };
+    const projectFast = (lon: number, lat: number, liftMeters = 0) => {
+      const x = (lon - domain.west) * domain.kLon, y = (lat - domain.south) * domain.kLat;
+      const z = (self.heightfield.sampleUV((lon - domain.west) / (domain.east - domain.west), (lat - domain.south) / (domain.north - domain.south)) + liftMeters) * 0.001 * exag;
+      const p = projectWorld(pose, pose.viewProj, x, y, z, self.cssWidth, self.cssHeight);
+      return { x: p.x, y: p.y, visible: p.visible && p.x > -2000 && p.x < self.cssWidth + 2000 && p.y > -2000 && p.y < self.cssHeight + 2000, depth: p.ndcZ, occluded: false };
+    };
     return {
       width: this.cssWidth, height: this.cssHeight, dpr: this.dpr, time: this.time, dt, pose, state, domain,
       project,
+      projectFast,
       heightAtLonLat: (lon, lat) => this.heightAtLonLat(lon, lat),
       heightAtUv: (u, v) => this.heightfield.sampleUV(u, v),
       toLonLat: (u, v) => ({ lon: domain.west + u * (domain.east - domain.west), lat: domain.south + v * (domain.north - domain.south) }),

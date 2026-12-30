@@ -68,6 +68,9 @@ uniform float uMaster;
 uniform float uMasterSharp;
 uniform float uMasterContrast;
 uniform float uMasterSat;
+uniform sampler2D uHrdemNormal;
+uniform vec4 uHrdemRect;
+uniform float uHrdemOn;
 uniform vec2 uLatRange;
 uniform vec3 uCameraPos;
 uniform vec3 uSunDir;
@@ -105,6 +108,13 @@ void main() {
   float nz = sqrt(max(0.035, 1.0 - dot(nr, nr)));
   float nExag = min(uExag, 10.0);
   vec3 n = normalize(vec3(nr.x * nExag, nr.y * nExag, nz));
+  if (uHrdemOn > 0.5) {
+    vec2 huv = (vUv - uHrdemRect.xy) / uHrdemRect.zw;
+    if (huv.x >= 0.0 && huv.x <= 1.0 && huv.y >= 0.0 && huv.y <= 1.0) {
+      vec3 hr = texture(uHrdemNormal, huv).rgb * 2.0 - 1.0;
+      n = normalize(vec3(hr.x * nExag * 1.35, hr.y * nExag * 1.35, max(0.08, hr.z)));
+    }
+  }
 
   float hf = texture(uHeight, vUv).r;
   vec3 img = texture(uImagery, vUv).rgb;
@@ -274,6 +284,8 @@ export class TerrainLayer {
   private activeImageryId: string | null = null;
   private basinTex: WebGLTexture | null = null;
   private waterMaskTex: WebGLTexture | null = null;
+  private hrdemNormalTex: WebGLTexture | null = null;
+  private hrdemRect: [number, number, number, number] = [0, 0, 1, 1];
   private widthKm = 1;
   private heightKm = 1;
   private latSouth = 43.5;
@@ -304,7 +316,7 @@ export class TerrainLayer {
       'uFogColor', 'uFogDensity', 'uUseImagery', 'uUseHypso', 'uContours', 'uContourStrength', 'uBasin', 'uBasinAlpha',
       'uWaterMask', 'uWaterEnabled', 'uTime',
       'uOverlay0', 'uOverlay1', 'uOverlay2', 'uOverlayRect0', 'uOverlayRect1', 'uOverlayRect2', 'uOverlayAlpha0', 'uOverlayAlpha1', 'uOverlayAlpha2',
-      'uHdImagery', 'uHdRect', 'uHdAlpha', 'uHdMerc', 'uLatRange', 'uHdTexel', 'uMaster', 'uMasterSharp', 'uMasterContrast', 'uMasterSat',
+      'uHdImagery', 'uHdRect', 'uHdAlpha', 'uHdMerc', 'uLatRange', 'uHdTexel', 'uMaster', 'uMasterSharp', 'uMasterContrast', 'uMasterSat', 'uHrdemNormal', 'uHrdemRect', 'uHrdemOn',
     ]);
 
     const half = new Uint16Array(heightBuffer);
@@ -319,6 +331,21 @@ export class TerrainLayer {
     if (err !== gl.NO_ERROR) console.warn(`[terrain] erreur GL après upload des textures : 0x${err.toString(16)}`);
 
     this.buildTemplate();
+  }
+
+  /** Ajoute la normale HRDEM 1 m locale (nDSM/DTM LiDAR) pour le relief fin dans sa zone. */
+  setHrdem(meta: { bboxWgs84: { west: number; south: number; east: number; north: number } }, image: TexImageSource, domain: { west: number; south: number; east: number; north: number }): void {
+    if (!this.gl) return;
+    const b = meta.bboxWgs84;
+    const rect: [number, number, number, number] = [
+      (b.west - domain.west) / (domain.east - domain.west),
+      (b.south - domain.south) / (domain.north - domain.south),
+      (b.east - b.west) / (domain.east - domain.west),
+      (b.north - b.south) / (domain.north - domain.south),
+    ];
+    if (this.hrdemNormalTex) this.gl.deleteTexture(this.hrdemNormalTex);
+    this.hrdemNormalTex = createTexture2DFromImage(this.gl, image, { mipmaps: true, srgb: false });
+    this.hrdemRect = rect;
   }
 
   /** Ajoute (ou remplace) la texture d'une source d'imagerie sans bloquer le rendu courant. */
@@ -497,6 +524,11 @@ export class TerrainLayer {
       gl.uniform2f(u.uHdTexel, 0, 0);
       gl.uniform1f(u.uHdAlpha, 0);
     }
+    gl.activeTexture(gl.TEXTURE9);
+    gl.bindTexture(gl.TEXTURE_2D, this.hrdemNormalTex ?? this.normalTex);
+    gl.uniform1i(u.uHrdemNormal, 9);
+    gl.uniform4f(u.uHrdemRect, this.hrdemRect[0], this.hrdemRect[1], this.hrdemRect[2], this.hrdemRect[3]);
+    gl.uniform1f(u.uHrdemOn, state.hrdemRelief !== false && this.hrdemNormalTex ? 1 : 0);
     const isMaster = state.imagerySource === 'hypermap' && Boolean(state.imagery);
     gl.uniform1f(u.uMaster, isMaster ? 1 : 0);
     gl.uniform1f(u.uMasterSharp, Math.max(0, Math.min(1, Number(state.masterSharpness ?? 0.45))));

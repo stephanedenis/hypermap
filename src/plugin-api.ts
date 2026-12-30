@@ -34,6 +34,8 @@ export interface OverlayFrame {
   domain: { west: number; south: number; east: number; north: number; widthKm: number; heightKm: number; kLon: number; kLat: number };
   /** Projette un point géographique (altitude réelle en m, + décalage) en pixels CSS. */
   project(lon: number, lat: number, liftMeters?: number): ProjectedPoint;
+  /** Projection rapide sans test d'occlusion terrain (pour polygones/marqueurs d'overlays). */
+  projectFast?(lon: number, lat: number, liftMeters?: number): ProjectedPoint;
   heightAtLonLat(lon: number, lat: number): number;
   heightAtUv(u: number, v: number): number;
   toLonLat(u: number, v: number): { lon: number; lat: number };

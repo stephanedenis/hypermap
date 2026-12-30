@@ -45,7 +45,7 @@ describe('PluginHost — plugins intégrés', () => {
   it('charge les plugins intégrés et expose contrôles, overlays et commandes', async () => {
     const { host, store, renderer } = setup();
     for (const p of builtinPlugins()) host.register(p, 'builtin');
-    expect(host.infos.map((i) => i.id)).toEqual(['altimetry', 'hydrography', 'roads', 'networks', 'places', 'navigation', 'quebec-data']);
+    expect(host.infos.map((i) => i.id)).toEqual(['altimetry', 'hydrography', 'roads', 'networks', 'territory', 'places', 'navigation', 'quebec-data']);
     expect(host.infos.every((i) => i.status === 'loaded')).toBe(true);
     expect(host.controls.length).toBeGreaterThanOrEqual(21);
     expect(host.controls.some((c) => c.pluginId === 'altimetry' && c.id === 'hdImagery')).toBe(true);

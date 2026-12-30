@@ -68,7 +68,7 @@ nécessaire pour utiliser l'application.
   commandes, sources et points de vue.
 - **Plugins** : architecture inspirée de l'approche « couches + sources + providers » de `gods-eye-view`, adaptée à un
   moteur local. Six plugins intégrés et trois plugins externes chargés à chaud depuis `plugins/` sans recompilation
-  (52 contrôles, 11 groupes), un champ de recherche intelligente.
+  (67 contrôles, 12 groupes), un champ de recherche intelligente.
 - **Performance** : 60 images/s en 1080p et 1440p sur la Quadro RTX 5000 de la station, 4K avec résolution interne
   adaptative (voir [Performances](#performances)), rendu 2D natif superposé, aucune bibliothèque tierce dans le bundle.
 
@@ -156,6 +156,10 @@ sous le curseur.
 ### Occlusion terrain : libellés 2D et détails 3D derrière les montagnes
 
 Les libellés 2D (villes, montagnes, eau, bassins, rues) sont testés par ligne de vue sur le MNT : ceux dont le lieu est caché par une crête ne sont plus dessinés par-dessus le relief. Les rubans et bâtiments 3D (`DetailLayer`, `NetworksLayer`, `VectorLayer`, `BasinLayer`) appliquent le même test d’occlusion dans leurs shaders de fragments : les routes, rails, ponts et bâtiments situés derrière une montagne sont masqués, tandis que les ponts réellement visibles au-dessus de la silhouette restent affichés. Le repère de recherche reste toujours visible.
+
+### Territoire, santé & socio-économique
+
+Le module **Territoire, santé & socio-économique** ajoute les **hôpitaux** (OSM), les **découpages administratifs** (régions, MRC, municipalités — MERN), une **choroplèthe socio-économique** (population, densité, évaluations, RFU/unité, indice RFU — MAMH 2025), les **écoles et l’indice de défavorisation** (MEQ/INSPQ 2025-2026), avec une **fiche au clic** (municipalité, hôpital, école). Le **relief LiDAR HRDEM 1 m** (CanElevation/Québec) raffine les normales du terrain et les hauteurs 3D des arbres et bâtiments dans la zone Montréal. Détails : [docs/TERRITORY.md](docs/TERRITORY.md), [docs/RELIEF_HRDEM.md](docs/RELIEF_HRDEM.md).
 
 ### Signets locaux et lieux enregistrés Google Takeout
 
@@ -508,6 +512,8 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Donnée | Source | Traitement | Sortie |
 |---|---|---|---|
 | Relief | Terrain Tiles (Terrarium) z11, AWS Open Data / Mapzen — 6 784 tuiles | Mosaïque, rééchantillonnage bilinéaire, normales RG8, float16 | `data/dem/height.f16` (67 Mo), `normal.bin` (67 Mo), `meta.json` |
+| Hôpitaux, découpages, socio-économique, écoles | OSM Overpass, MERN SDA 100k, MAMH 2024-2025, MEQ/INSPQ 2025-2026 | `scripts/data/build_territory.py` (`npm run territory:build`) | `data/territory/{hospitals,admin-boundaries,socio,schools,meta}.json` (local) |
+| Relief LiDAR HRDEM 1 m | CanElevation/HRDEM (NRCan, LiDAR Québec `QC-600023_52_CMM_2024-1m`) | `scripts/data/fetch_hrdem.py` (`npm run hrdem:fetch`) + `refine_hrdem.py` | `data/hrdem/{dtm,ndsm}.f16`, `normal.png`, `meta.json` (local) |
 | Détections/segmentation IA locale | SegFormer b0 ADE20k, Depth Anything V2 Small, Grounding DINO tiny | `scripts/ai/run_detection.py` (`npm run ai:detect`) + `refine_vegetation.py` | `cache/ai/detections/` + `data/3d-model/ai-detections.json` (locaux) |
 | Orthomosaïques saisonnières IA simulées | Orthomosaïque Esri locale + SD-Turbo fp16 (diffusion img2img) | `scripts/ai/seasonal_synthesis.py` (`npm run ai:season`) | `cache/ai/seasonal/<saison>/ortho.jpg` + tuiles z16–z17 (local) |
 | Végétation 3D reconstituée multi-sources | Orthomosaïque fusionnée, modèle de scène multi-années, MNT | `scripts/data/build_3d_model.py` (`npm run data:3d`) | `data/3d-model/vegetation.json` (instances d’arbres, local) |
@@ -584,14 +590,14 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 53 tests unitaires Vitest
+npm test             # 55 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 67 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 69 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 60 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 13 plugins (12 groupes, 67 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
 5 sources d’imagerie (+ Google opt-in si construit + fusion locale), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
 lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
 ⚖ de licences/fonctionnalités, exagération par défaut 3×, changement de source d’imagerie à chaud, clic gauche = déplacement,
