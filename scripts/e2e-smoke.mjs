@@ -85,7 +85,7 @@ try {
   check('Contrôles générés par les plugins', boot.groups.length === 11 && boot.controls >= 53, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
   const fusionInfo = await (await fetch(`${BASE}/api/fusion-tiles/info`)).json().catch(() => ({}));
-  check('Imagerie multi-sources (5 + Google en opt-in + fusion locale) + dépôt tuiles privé/quadtree dynamique', ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'fusion'].every((id) => boot.imagerySources.includes(id)) && boot.imagerySources.every((id) => ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'google', 'fusion'].includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar' && fusionInfo.dynamicQuadtree === true, `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')} · tuiles privées ${fusionInfo.available ? 'disponibles' : 'absentes'} (${Object.keys(fusionInfo.seasons || {}).join(',') || '—'})`);
+  check('Imagerie multi-sources (5 + Google en opt-in + fusion locale) + dépôt tuiles privé/quadtree dynamique', ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'fusion'].every((id) => boot.imagerySources.includes(id)) && boot.imagerySources.every((id) => ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'google', 'fusion', 'hypermap'].includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar' && fusionInfo.dynamicQuadtree === true, `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')} · tuiles privées ${fusionInfo.available ? 'disponibles' : 'absentes'} (${Object.keys(fusionInfo.seasons || {}).join(',') || '—'})`);
   check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap') && boot.overlays.includes('gods-eye-view-overlay'), boot.overlays.join(', '));
   check('Scène rendue (patches + triangles)', boot.patches > 50 && /M triangles/.test(boot.hud), boot.hud);
 
@@ -164,6 +164,16 @@ try {
   } else {
     check('Source Google Satellite disponible (opt-in local, HD z20)', true, 'opt-in absent : construire avec « npm run data:imagery -- google »');
   }
+  await imagerySelect.selectOption('esri');
+  await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'esri', null, { timeout: 8000 }).catch(() => {});
+
+  // Source HyperMap Master : combinaison locale + profils de rehaussement paramétrables.
+  await imagerySelect.selectOption('hypermap');
+  await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'hypermap', null, { timeout: 15000 }).catch(() => {});
+  await page.locator('[data-control="altimetry/masterProfile"] select').selectOption('analytic');
+  await page.waitForFunction(() => window.hypermap.store.get('masterSaturation') < 0.8, null, { timeout: 8000 }).catch(() => {});
+  const master = await page.evaluate(() => { const hm = window.hypermap; return { active: hm.renderer.terrain.currentImageryId, cached: hm.renderer.terrain.hasImagery('hypermap'), profile: hm.store.get('masterProfile'), sat: hm.store.get('masterSaturation'), contrast: hm.store.get('masterContrast'), gl: hm.renderer.gl.getError() }; });
+  check('Source HyperMap Master : changement à chaud et profil de rehaussement', Boolean(master.active === 'hypermap' && master.cached && master.profile === 'analytic' && Math.abs(master.sat - 0.75) < 0.02 && Math.abs(master.contrast - 0.25) < 0.02 && master.gl === 0), `source ${master.active}, profil ${master.profile}, saturation ${master.sat}, contraste ${master.contrast}`);
   await imagerySelect.selectOption('esri');
   await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'esri', null, { timeout: 8000 }).catch(() => {});
 

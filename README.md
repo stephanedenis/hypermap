@@ -157,6 +157,10 @@ sous le curseur.
 
 Les libellés 2D (villes, montagnes, eau, bassins, rues) sont testés par ligne de vue sur le MNT : ceux dont le lieu est caché par une crête ne sont plus dessinés par-dessus le relief. Les rubans et bâtiments 3D (`DetailLayer`, `NetworksLayer`, `VectorLayer`, `BasinLayer`) appliquent le même test d’occlusion dans leurs shaders de fragments : les routes, rails, ponts et bâtiments situés derrière une montagne sont masqués, tandis que les ponts réellement visibles au-dessus de la silhouette restent affichés. Le repère de recherche reste toujours visible.
 
+### Source HyperMap Master (paramétrable, multi-sources)
+
+La source d’imagerie **HyperMap Master** combine le bitmap fusionné harmonisé et des tuiles HD composites choisies par tuile/zoom (dépôt privé, cache Google local, Esri, repli z20 Esri agrandi), avec un rehaussement réglable dans le shader du terrain (profil Naturel/Ultra/Analytique/Personnalisé, netteté, contraste, saturation — groupe *Altimétrie*). Spécification et limites : [docs/HYPERMAP_MASTER.md](docs/HYPERMAP_MASTER.md).
+
 ### Calques, ordre de superposition et transparence
 
 Le menu gauche contient un panneau **Calques & transparence** : fond (shader terrain, ordre fixe), calques
@@ -573,11 +577,11 @@ reproductible.
 npm test             # 49 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 61 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 62 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 53 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 57 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
 5 sources d’imagerie (+ Google opt-in si construit + fusion locale), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
 lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
 ⚖ de licences/fonctionnalités, exagération par défaut 3×, changement de source d’imagerie à chaud, clic gauche = déplacement,

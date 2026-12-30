@@ -42,7 +42,7 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 61 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 62 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
@@ -71,7 +71,7 @@ src/
   layers/vector-layer.ts   rivières, routes, frontières (rubans GPU par zoom)
   layers/basin-layer.ts    contours des bassins (le remplissage est peint par le shader du terrain)
   layers/overlay-layer.ts  couches optionnelles WMS/ArcGIS (Cadastre, GRHQ, LiDAR) : textures drapées + cache client
-  layers/hd-imagery-layer.ts  tuiles natives HD Google (z20) / Esri (z19) / EOX (z14) en mosaïque Web Mercator, overlay sous les couches DQ
+  layers/hd-imagery-layer.ts  tuiles natives HD Google (z20) / Esri (z19) / EOX (z14) / HyperMap Master (z20 composite) en mosaïque Web Mercator, overlay sous les couches DQ
   layers/detail-layer.ts   détail z12–z14 (rues, rails, sentiers, ruisseaux, eau earcut, bâtiments 3D, libellés) en GPU
   layers/networks-layer.ts rails régionaux + lignes électriques (transport + distribution cellulisée) drapés
   overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, montagnes/collines, eau, bassins, rues)
@@ -205,6 +205,7 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   orthophotos actuelles ; pistes HRDEM/LiDAR, drone SfM, stéréo satellite). `build-imagery.py` garde `derived` hors de
   la liste des sources téléchargées et conserve l’ordre du manifeste (`all_sources`). `npm run imagery:fuse:selftest`
   doit passer ; ne pas mettre de données dérivées dans le dépôt public.
+- **Source HyperMap Master (paramétrable)** : source dérivée `hypermap` (alias de `fusion` dans `config/region.json`, bitmap `imagery-fusion.jpg`) + route `/api/imagery-tile/hypermap/<z>/<x>/<y>` (maxZoom 20) dans `server/overlay-proxy.mjs` : dépôt privé `real` → cache local Google (jamais d'appel Google pour cette source) → Esri → repli z20 quadrant Esri z19 agrandi (`scripts/lib/upscale_tile_quadrant.py`, cache `cache/hd-tiles/hypermap/`) ; rehaussement shader terrain `uMaster*` (`masterProfile` natural/ultra/analytic/custom, `masterSharpness`, `masterContrast`, `masterSaturation`) et contrôles dans *Altimétrie* (57 contrôles au total). Doc : `docs/HYPERMAP_MASTER.md`. Ne pas ajouter d'appel Google amont dans cette source ; conserver le repli Esri et les limites de résolution.
 - **Imagerie multi-sources** : `manifest.imagery.sources` liste 5 mosaïques par défaut (`esri`, `s2cloudless-2025`,
   `s2cloudless-2020`, `gibs`, `usgs`) + `google` en opt-in local + `fusion` dérivée locale (conditions Google Maps, ne pas redistribuer, tuiles
   natives jusqu’à z20, `optIn: true` dans `config/region.json`). `TerrainLayer` garde un cache `Map<id, WebGLTexture>` ; `state.imagerySource`
@@ -404,8 +405,8 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
   score ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 61 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, occlusion terrain des libellés 2D à vue rasante, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques réordonnables/opacité, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 62 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 57 contrôles, occlusion terrain des libellés 2D à vue rasante, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques réordonnables/opacité, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

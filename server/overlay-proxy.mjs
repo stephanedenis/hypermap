@@ -2,11 +2,16 @@
 // Le navigateur demande /api/overlay/<id>?bbox=ouest,sud,est,nord ; le serveur construit la requête WMS/ArcGIS,
 // met la réponse en cache disque dans data/cache/overlays et renvoie l'image PNG.
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cacheDir, cacheStats } from './cache-store.mjs';
 import { getFusionTile, fusionRepoInfo } from './fusion-tiles.mjs';
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const execFileAsync = promisify(execFile);
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) hypermap/0.1 (relief map; local app)';
 const GRHQ_LAYERS = '1,2,3,4,5,6,7,9,10,11,12,13,14,17,18,19,20,21,22,23';
 
@@ -70,6 +75,9 @@ export const HD_TILE_SOURCES = {
   'fusion-autumn': { maxZoom: 19, ext: 'jpg', local: true, localSeason: 'autumn', url: () => null },
   'fusion-winter': { maxZoom: 19, ext: 'jpg', local: true, localSeason: 'winter', url: () => null },
   'fusion-spring': { maxZoom: 19, ext: 'jpg', local: true, localSeason: 'spring', url: () => null },
+  // Source maître HyperMap : meilleure tuile disponible par tuile/zoom (dépôt privé, cache Google local,
+  // Esri, repli Esri z19 agrandi par quadrant à z20), rehaussée dans le shader du terrain.
+  hypermap: { maxZoom: 20, ext: 'jpg', local: true, localSeason: 'master', url: () => null },
 };
 
 export function hdImageryPublic() {
@@ -89,12 +97,60 @@ export function buildHdTileUrl(sourceId, z, x, y) {
   return source.url(z, x, y);
 }
 
+function pythonBin() {
+  const venv = path.join(ROOT, '.venv/bin/python');
+  return fs.existsSync(venv) ? venv : 'python3';
+}
+
+// Source HyperMap Master : composition par tuile de la meilleure source disponible.
+//  1) dépôt privé hypermap-tiles (saison real, quadtree dynamique) si z ≤ zoom stocké ;
+//  2) cache local Google (jamais de nouvel appel Google ici : respect de l'opt-in/local-only) ;
+//  3) Esri z≤19 (cache/réseau) ;
+//  4) z20 : quadrant agrandi d'une tuile Esri z19 (cache local) pour rester à z20 partout.
+async function getMasterHdTile(root, z, x, y) {
+  const n = 2 ** z;
+  if (x < 0 || y < 0 || x >= n || y >= n) return null;
+  if (z <= 19) {
+    const repo = await getFusionTile(root, 'real', z, x, y);
+    if (repo) return { ...repo, master: true, origin: 'repo' };
+  }
+  const googleLocal = path.join(cacheDir(root, 'hd-tiles', 'google', String(z)), `${x}_${y}.jpg`);
+  if (fs.existsSync(googleLocal) && fs.statSync(googleLocal).size > 0) {
+    return { buffer: fs.readFileSync(googleLocal), mime: 'image/jpeg', cached: true, master: true, origin: 'google-local' };
+  }
+  if (z <= 19) {
+    const esriTile = await getHdTile(root, 'esri', z, x, y);
+    return esriTile ? { ...esriTile, master: true, origin: 'esri' } : null;
+  }
+  // z == 20 : cache dédié, sinon quadrant agrandi du parent Esri z19.
+  const masterDir = cacheDir(root, 'hd-tiles', 'hypermap', String(z));
+  const masterFile = path.join(masterDir, `${x}_${y}.jpg`);
+  if (fs.existsSync(masterFile) && fs.statSync(masterFile).size > 0) {
+    return { buffer: fs.readFileSync(masterFile), mime: 'image/jpeg', cached: true, master: true, origin: 'esri-upscaled' };
+  }
+  const parent = await getHdTile(root, 'esri', 19, x >> 1, y >> 1);
+  if (!parent?.buffer) return null;
+  fs.mkdirSync(masterDir, { recursive: true });
+  const tmpParent = path.join(masterDir, `.parent_${x}_${y}.jpg`);
+  const tmpOut = path.join(masterDir, `.out_${x}_${y}.jpg`);
+  try {
+    fs.writeFileSync(tmpParent, parent.buffer);
+    await execFileAsync(pythonBin(), [path.join(ROOT, 'scripts/lib/upscale_tile_quadrant.py'), tmpParent, tmpOut, String(x & 1), String(y & 1)], { timeout: 30000 });
+    const buf = fs.readFileSync(tmpOut);
+    fs.writeFileSync(masterFile, buf);
+    return { buffer: buf, mime: 'image/jpeg', cached: false, master: true, origin: 'esri-upscaled' };
+  } finally {
+    for (const f of [tmpParent, tmpOut]) { try { fs.unlinkSync(f); } catch { /* ignore */ } }
+  }
+}
+
 async function getHdTile(root, sourceId, z, x, y) {
   const source = HD_TILE_SOURCES[sourceId];
   if (!source) return null;
   if (source.local) {
     const n = 2 ** z;
     if (x < 0 || y < 0 || x >= n || y >= n) return null;
+    if (sourceId === 'hypermap') return getMasterHdTile(root, z, x, y);
     // 1) Dépôt privé distinct de tuiles fines multi-saisons (quadtree reconstruit dynamiquement).
     const season = source.localSeason || 'real';
     const repo = await getFusionTile(root, season, z, x, y);

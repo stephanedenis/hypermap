@@ -1,0 +1,43 @@
+# Source HyperMap Master et modélisation 3D fine
+
+Objectif : faire de **HyperMap Master** une source dérivée **paramétrable et supérieure à chacune des sources
+individuelles** (Esri, Google local, Sentinel-2 cloudless, GIBS, USGS, fusion), en combinant par tuile/zoom le
+meilleur matériau disponible et en ajoutant une restitution 3D fine multi-sources.
+
+## 1. Imagerie composite (livrée, `imageSource = hypermap`)
+
+- **Bitmap régional** : réutilise la mosaïque fusionnée harmonisée (`imagery-fusion.jpg`), déclarée comme source
+  dérivée `hypermap` (alias de `fusion`) dans `config/region.json` et `data/manifest.json`.
+- **Tuiles HD composites** (`GET /api/imagery-tile/hypermap/<z>/<x>/<y>`, maxZoom 20) : `server/overlay-proxy.mjs`
+  choisit pour chaque tuile :
+  1. le dépôt privé `hypermap-tiles` (saison `real`, quadtree reconstruit dynamiquement) s'il couvre la tuile ;
+  2. le **cache local Google** (jamais de nouvel appel Google pour cette source : respect de l'opt-in local-only) ;
+  3. Esri z≤19 (cache/réseau) ;
+  4. à z20, un quadrant agrandi (LANCZOS) d'une tuile Esri z19, mis en cache `cache/hd-tiles/hypermap/20/`.
+- **Rehaussement paramétrable dans le shader du terrain** (actif quand `state.imagerySource === 'hypermap'`) :
+  - `masterSharpness` 0–1 : masque flou (unsharp mask) sur les tuiles HD (5 échantillons, `uHdTexel`) ;
+  - `masterContrast` 0–1 : contraste autour du gris moyen ;
+  - `masterSaturation` 0,5–1,5 : saturation chromatique ;
+  - `masterProfile` : `natural`, `ultra` (défaut), `analytic` (saturation douce), `custom` (réglages manuels).
+  Les fondus et le relief restent inchangés ; le rehaussement s'applique avant les couches Données Québec, qui
+  gardent la priorité visuelle.
+- **Contrôles** (groupe *Altimétrie*) : Profil HyperMap Master, Netteté, Contraste, Saturation — l'état est encodé
+  dans le permalien comme les autres réglages non par défaut.
+
+## 2. Modélisation 3D fine multi-tuiles
+
+- Les bâtiments 3D proviennent du détail OpenMapTiles/OSM z14 (hauteurs `render_height`) et sont déjà extrudés avec
+  occlusion terrain.
+- La **végétation 3D reconstituée** est la prochaine brique : script `scripts/data/build_3d_model.py` (`npm run data:3d`)
+  qui croise plusieurs sources d'un même lieu (orthomosaïque fusionnée, modèle de scène multi-années, MNT, dépôt privé)
+  pour produire des instances d'arbres (position, hauteur, rayon, espèce/port, confiance) dans
+  `data/3d-model/vegetation-<zone>.json`, puis couche WebGL instanciée paramétrable (densité, échelle de hauteur,
+  opacité). Cette section sera complétée à l'étape suivante.
+
+## 3. Limites et honnêteté
+
+- La source maître est **supérieure en composition et en réglage** (meilleure tuile disponible + rehaussement), mais
+  elle n'invente pas de détail absent : les tuiles z20 de repli Esri agrandies n'apportent pas plus que z19, et le
+  rehaussement accentue aussi le bruit. Les données Google restent locales et non redistribuées.
+- Aucune sortie synthétique n'est présentée comme une observation réelle ; toute reconstruction 3D heuristique/IA
+  porte sa provenance et sa confiance.

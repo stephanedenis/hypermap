@@ -85,6 +85,10 @@ export interface AppState {
 
 export const DEFAULT_STATE: AppState = {
   exaggeration: 3,
+  masterProfile: 'ultra',
+  masterSharpness: 0.45,
+  masterContrast: 0.18,
+  masterSaturation: 1.08,
   hypsometric: true,
   imagery: true,
   imagerySource: 'esri',

@@ -21,6 +21,25 @@ function altimetryPlugin(manifest?: Manifest): HypermapPlugin {
         set: (v) => { api.state.set('imagerySource', String(v)); if (!api.state.get('imagery')) api.state.set('imagery', true); },
       });
       api.controls.add({ id: 'contours', label: 'Courbes de niveau', type: 'toggle', order: 5, hint: 'Équidistance 100 m, courbes maîtresses tous les 500 m', get: () => api.state.get('contours'), set: (v) => api.state.set('contours', v) });
+      const applyProfile = (id: string) => {
+        const profiles: Record<string, [number, number, number] | null> = {
+          natural: [0.15, 0.0, 1.0], ultra: [0.45, 0.18, 1.08], analytic: [0.20, 0.25, 0.75], custom: null,
+        };
+        const p = profiles[id] ?? null;
+        api.state.set('masterProfile', id);
+        if (p) { api.state.set('masterSharpness', p[0]); api.state.set('masterContrast', p[1]); api.state.set('masterSaturation', p[2]); }
+      };
+      api.controls.add({
+        id: 'masterProfile', label: 'Profil HyperMap Master', type: 'select', order: 6,
+        hint: 'Rehaussement de la source HyperMap Master (netteté, contraste, saturation) — actif quand la source d’imagerie est « HyperMap Master »',
+        options: [{ value: 'natural', label: 'Naturel' }, { value: 'ultra', label: 'Ultra (netteté/contraste)' }, { value: 'analytic', label: 'Analytique (saturation douce)' }, { value: 'custom', label: 'Personnalisé' }],
+        get: () => String(api.state.get('masterProfile') ?? 'ultra'),
+        set: (v) => applyProfile(String(v)),
+      });
+      const pct = (v: number) => `${Math.round(v * 100)} %`;
+      api.controls.add({ id: 'masterSharpness', label: 'Netteté HyperMap', type: 'slider', order: 7, min: 0, max: 1, step: 0.05, format: pct, hint: 'Accentuation locale (unsharp mask) des tuiles HD de la source HyperMap Master', get: () => Number(api.state.get('masterSharpness') ?? 0.45), set: (v) => { api.state.set('masterSharpness', v); api.state.set('masterProfile', 'custom'); } });
+      api.controls.add({ id: 'masterContrast', label: 'Contraste HyperMap', type: 'slider', order: 8, min: 0, max: 1, step: 0.05, format: pct, hint: 'Contraste de l’imagerie HyperMap Master', get: () => Number(api.state.get('masterContrast') ?? 0.18), set: (v) => { api.state.set('masterContrast', v); api.state.set('masterProfile', 'custom'); } });
+      api.controls.add({ id: 'masterSaturation', label: 'Saturation HyperMap', type: 'slider', order: 9, min: 0.5, max: 1.5, step: 0.05, format: (v) => `${v.toFixed(2)} ×`, hint: 'Saturation chromatique de l’imagerie HyperMap Master', get: () => Number(api.state.get('masterSaturation') ?? 1.08), set: (v) => { api.state.set('masterSaturation', v); api.state.set('masterProfile', 'custom'); } });
     },
   };
 }

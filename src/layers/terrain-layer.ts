@@ -62,6 +62,11 @@ uniform sampler2D uHdImagery;
 uniform vec4 uHdRect;
 uniform float uHdAlpha;
 uniform vec2 uHdMerc;
+uniform vec2 uHdTexel;
+uniform float uMaster;
+uniform float uMasterSharp;
+uniform float uMasterContrast;
+uniform float uMasterSat;
 uniform vec2 uLatRange;
 uniform vec3 uCameraPos;
 uniform vec3 uSunDir;
@@ -74,6 +79,12 @@ uniform float uUseHypso;
 uniform float uContours;
 uniform float uContourStrength;
 out vec4 outColor;
+
+vec3 masterEnhance(vec3 c, float contrast, float sat) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, sat);
+  return clamp((c - 0.5) * (1.0 + contrast * 1.8) + 0.5, 0.0, 1.0);
+}
 
 vec3 hypo(float h) {
   vec3 c = mix(vec3(0.10, 0.26, 0.31), vec3(0.22, 0.41, 0.29), smoothstep(-60.0, 10.0, h));
@@ -97,6 +108,7 @@ void main() {
   float hf = texture(uHeight, vUv).r;
   vec3 img = texture(uImagery, vUv).rgb;
   img = clamp((img - 0.5) * 1.1 + 0.5, 0.0, 1.0);
+  if (uMaster > 0.5) img = masterEnhance(img, uMasterContrast, uMasterSat);
   vec3 hyp = hypo(vHeightM);
   vec3 base;
   if (uUseImagery > 0.5 && uUseHypso > 0.5) base = mix(img, hyp, 0.44);
@@ -197,8 +209,22 @@ void main() {
     float thX = (vUv.x - uHdRect.x) / uHdRect.z;
     float thY = (dLat / cos(radians(latM))) / (totalLat / cos(radians(latC)));
     if (thX >= 0.0 && thX <= 1.0 && thY >= 0.0 && thY <= 1.0) {
-      vec4 hc = texture(uHdImagery, vec2(thX, thY));
-      col = mix(col, hc.rgb, clamp(hc.a * uHdAlpha, 0.0, 1.0));
+      vec2 th = vec2(thX, thY);
+      vec4 hc = texture(uHdImagery, th);
+      vec3 hcCol = hc.rgb;
+      if (uMaster > 0.5) {
+        if (uMasterSharp > 0.001) {
+          vec2 tx = uHdTexel;
+          vec3 blur = 0.25 * (
+            texture(uHdImagery, clamp(th + vec2(tx.x, 0.0), 0.0, 1.0)).rgb +
+            texture(uHdImagery, clamp(th - vec2(tx.x, 0.0), 0.0, 1.0)).rgb +
+            texture(uHdImagery, clamp(th + vec2(0.0, tx.y), 0.0, 1.0)).rgb +
+            texture(uHdImagery, clamp(th - vec2(0.0, tx.y), 0.0, 1.0)).rgb);
+          hcCol = clamp(hcCol + (hcCol - blur) * (uMasterSharp * 1.8), 0.0, 1.0);
+        }
+        hcCol = masterEnhance(hcCol, uMasterContrast, uMasterSat);
+      }
+      col = mix(col, hcCol, clamp(hc.a * uHdAlpha, 0.0, 1.0));
     }
   }
   if (uOverlayAlpha0 > 0.001) {
@@ -277,7 +303,7 @@ export class TerrainLayer {
       'uFogColor', 'uFogDensity', 'uUseImagery', 'uUseHypso', 'uContours', 'uContourStrength', 'uBasin', 'uBasinAlpha',
       'uWaterMask', 'uWaterEnabled', 'uTime',
       'uOverlay0', 'uOverlay1', 'uOverlay2', 'uOverlayRect0', 'uOverlayRect1', 'uOverlayRect2', 'uOverlayAlpha0', 'uOverlayAlpha1', 'uOverlayAlpha2',
-      'uHdImagery', 'uHdRect', 'uHdAlpha', 'uHdMerc', 'uLatRange',
+      'uHdImagery', 'uHdRect', 'uHdAlpha', 'uHdMerc', 'uLatRange', 'uHdTexel', 'uMaster', 'uMasterSharp', 'uMasterContrast', 'uMasterSat',
     ]);
 
     const half = new Uint16Array(heightBuffer);
@@ -411,7 +437,7 @@ export class TerrainLayer {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * 6);
   }
 
-  draw(pose: CameraPose, state: AppState, sun: Vec3, fogColor: Vec3, fogDensity: number, time = 0, overlays: OverlayBinding[] = [], hd: { active: boolean; texture: WebGLTexture | null; rect: [number, number, number, number]; mercSouth: number; mercNorth: number } | null = null): void {
+  draw(pose: CameraPose, state: AppState, sun: Vec3, fogColor: Vec3, fogDensity: number, time = 0, overlays: OverlayBinding[] = [], hd: { active: boolean; texture: WebGLTexture | null; rect: [number, number, number, number]; mercSouth: number; mercNorth: number; texelX?: number; texelY?: number } | null = null): void {
     if (this.instanceCount === 0) return;
     const gl = this.gl;
     gl.useProgram(this.program);
@@ -462,12 +488,19 @@ export class TerrainLayer {
     if (hd?.active && hd.texture) {
       gl.uniform4f(u.uHdRect, hd.rect[0], hd.rect[1], hd.rect[2], hd.rect[3]);
       gl.uniform2f(u.uHdMerc, hd.mercSouth, hd.mercNorth);
+      gl.uniform2f(u.uHdTexel, hd.texelX ?? 0, hd.texelY ?? 0);
       gl.uniform1f(u.uHdAlpha, Math.max(0, Math.min(1, Number((state as { hdOpacity?: number }).hdOpacity ?? 1))));
     } else {
       gl.uniform4f(u.uHdRect, 0, 0, 1, 1);
       gl.uniform2f(u.uHdMerc, 0, 1);
+      gl.uniform2f(u.uHdTexel, 0, 0);
       gl.uniform1f(u.uHdAlpha, 0);
     }
+    const isMaster = state.imagerySource === 'hypermap' && Boolean(state.imagery);
+    gl.uniform1f(u.uMaster, isMaster ? 1 : 0);
+    gl.uniform1f(u.uMasterSharp, Math.max(0, Math.min(1, Number(state.masterSharpness ?? 0.45))));
+    gl.uniform1f(u.uMasterContrast, Math.max(0, Math.min(1, Number(state.masterContrast ?? 0.18))));
+    gl.uniform1f(u.uMasterSat, Math.max(0.5, Math.min(1.5, Number(state.masterSaturation ?? 1.08))));
     gl.uniformMatrix4fv(u.uViewProj, false, pose.viewProj);
     gl.uniform2f(u.uDomainKm, this.widthKm, this.heightKm);
     gl.uniform1f(u.uExag, state.exaggeration);

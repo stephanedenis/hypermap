@@ -91,6 +91,15 @@
         "derived": true,
         "attribution": "Mosaïque HyperMap — fusion locale des sources disponibles (Esri, Sentinel-2 cloudless/EOX, NASA GIBS, USGS, Google local éventuel)",
         "note": "Bitmap original fusionné localement (harmonisation couleur, netteté/nuages, raccords fondus) à partir des mosaïques et du cache ; secteurs orthorectifiés fins publiés via imagery:fuse (voir data/raster/imagery-fusion.json)."
+      },
+      {
+        "id": "hypermap",
+        "name": "HyperMap Master (source paramétrable)",
+        "zoom": 10,
+        "derived": true,
+        "aliasOf": "fusion",
+        "attribution": "Mosaïque HyperMap Master — combinaison locale multi-sources (fusion + tuiles HD composites Esri/fusion/Google local) ; rehaussement paramétrable et 3D reconstituée",
+        "note": "Source maître : bitmap fusionné harmonisé + tuiles HD composites (meilleure source disponible par tuile/zoom) + rehaussement (netteté, contraste, saturation) et modélisation 3D fine (bâtiments, végétation)."
       }
     ]
   },

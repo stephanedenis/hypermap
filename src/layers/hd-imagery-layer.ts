@@ -18,6 +18,8 @@ export interface HdImageryBinding {
   rect: [number, number, number, number];
   /** Bornes Web Mercator (sud, nord) de la mosaïque pour l'échantillonnage vertical. */
   mercSouth: number; mercNorth: number;
+  /** Taille d'un texel de la mosaïque (1/largeur, 1/hauteur) pour le rehaussement HyperMap Master. */
+  texelX: number; texelY: number;
 }
 export interface HdImageryStatus {
   active: boolean; loading: boolean; error: string | null; sourceId: string | null;
@@ -43,7 +45,7 @@ const MAX_DIM = 6144;
 const EXT_TILES = 600;
 const EXT_DIM = 8192;
 const CONCURRENCY = 24;
-const DEFAULT_MAX_ZOOM: Record<string, number> = { google: 20, esri: 19, 's2cloudless-2025': 14, 's2cloudless-2020': 14, fusion: 19, 'fusion-summer': 19, 'fusion-autumn': 19, 'fusion-winter': 19, 'fusion-spring': 19 };
+const DEFAULT_MAX_ZOOM: Record<string, number> = { google: 20, esri: 19, 's2cloudless-2025': 14, 's2cloudless-2020': 14, fusion: 19, 'fusion-summer': 19, 'fusion-autumn': 19, 'fusion-winter': 19, 'fusion-spring': 19, hypermap: 20 };
 
 function mercY(lat: number): number {
   const r = (lat * Math.PI) / 180;
@@ -318,12 +320,13 @@ export class HdImageryLayer {
 
   getBinding(): HdImageryBinding {
     const m = this.loaded;
-    if (!this.active || !m) return { active: false, texture: null, rect: [0, 0, 0, 0], mercSouth: 0, mercNorth: 0 };
+    if (!this.active || !m) return { active: false, texture: null, rect: [0, 0, 0, 0], mercSouth: 0, mercNorth: 0, texelX: 0, texelY: 0 };
     const d = this.domain, [w, s, e, n] = m.bbox;
     return {
       active: true, texture: m.texture,
       rect: [(w - d.west) / (d.east - d.west), (s - d.south) / (d.north - d.south), (e - w) / (d.east - d.west), (n - s) / (d.north - d.south)],
       mercSouth: m.mercSouth, mercNorth: m.mercNorth,
+      texelX: 1 / Math.max(1, m.width), texelY: 1 / Math.max(1, m.height),
     };
   }
 

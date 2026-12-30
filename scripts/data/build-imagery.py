@@ -170,6 +170,23 @@ def main() -> None:
     for ds in run_derived:
         if ds["id"] == "fusion":
             results["fusion"] = build_fusion_base(region)
+        elif ds.get("aliasOf") == "fusion":
+            fusion_img = DATA / "raster" / "imagery-fusion.jpg"
+            fusion_meta = DATA / "raster" / "imagery-fusion.json"
+            if not fusion_img.exists():
+                results["fusion"] = build_fusion_base(region)
+            if not fusion_meta.exists():
+                print(f"[{ds['id']}] métadonnées fusion absentes : ignorée", flush=True)
+                continue
+            fm = json.loads(fusion_meta.read_text(encoding="utf-8"))
+            results[ds["id"]] = {
+                "id": ds["id"], "name": ds.get("name", ds["id"]),
+                "file": fusion_img.name, "url": f"/data/raster/{fusion_img.name}",
+                "attribution": ds.get("attribution", fm.get("attribution", "")),
+                "note": ds.get("note", fm.get("note", "")),
+                "zoom": ds.get("zoom", 10), "width": cfg["width"], "height": cfg["height"],
+                "bytes": fusion_img.stat().st_size, "derived": True, "aliasOf": "fusion",
+            }
     meta_file = DATA / "raster" / "imagery.json"
     # Fusionne avec les sources déjà construites si on n'en reconstruit qu'une partie.
     old = {}
