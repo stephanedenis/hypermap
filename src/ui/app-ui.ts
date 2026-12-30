@@ -37,6 +37,9 @@ export class AppUI {
   private renderedOverlaySig = '';
   private layerRows: Array<{ spec: LayerSpec; input: HTMLInputElement; out: HTMLElement }> = [];
   private dragLayerId: string | null = null;
+  private bookmarksData: { version?: number; updatedAt?: string | null; lists?: string[]; bookmarks?: any[] } = { lists: ['Mes signets'], bookmarks: [] };
+  private editingBookmarkId: string | null = null;
+  private bookmarksLoading: Promise<void> | null = null;
 
   constructor(deps: { store: Store<AppState>; host: PluginHost; renderer: HypermapRenderer; manifest: Manifest }) {
     this.store = deps.store;
@@ -52,6 +55,7 @@ export class AppUI {
     this.unsubRegistry = this.host.onChange(() => { this.renderPresets(); this.renderControls(); this.renderPluginStatus(); });
     this.onStateChange();
     this.updateMapControls();
+    void this.loadBookmarks();
   }
 
   private bindStaticControls(): void {
@@ -79,6 +83,12 @@ export class AppUI {
     $('btn-keys').addEventListener('click', () => void this.toggleKeysPanel());
     $('keys-close').addEventListener('click', () => this.closeKeysPanel());
     $('keys-panel').addEventListener('click', (e) => { if (e.target === $('keys-panel')) this.closeKeysPanel(); });
+    $('btn-bookmarks').addEventListener('click', () => void this.toggleBookmarksPanel());
+    $('bookmarks-close').addEventListener('click', () => this.closeBookmarksPanel());
+    $('bookmarks-panel').addEventListener('click', (e) => { if (e.target === $('bookmarks-panel')) this.closeBookmarksPanel(); });
+    $('bookmarks-content').addEventListener('click', (e) => void this.onBookmarksClick(e));
+    $('bookmarks-content').addEventListener('submit', (e) => { e.preventDefault(); void this.onBookmarksSubmit(e); });
+    $('bookmarks-content').addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.id === 'bm-import-file' && t.files?.[0]) { const mode = (document.getElementById('bm-import-mode') as HTMLSelectElement | null)?.value || 'merge'; void this.importBookmarkFile(t.files[0], mode); t.value = ''; } });
     $('keys-content').addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('.keys-btn') as HTMLElement | null;
       if (!btn) return;
@@ -973,6 +983,184 @@ export class AppUI {
     } catch (err) {
       this.toast(`Capture impossible : ${(err as Error).message}`, 'error');
     }
+  }
+
+  // ---------------------------------------------------------------- Signets & lieux enregistrés (Google Takeout)
+  private async loadBookmarks(): Promise<void> {
+    if (this.bookmarksLoading) return this.bookmarksLoading;
+    this.bookmarksLoading = (async () => {
+      try {
+        const res = await fetch('/api/bookmarks', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        this.bookmarksData = await res.json();
+      } catch { /* stockage local indisponible : on garde la liste vide */ }
+      this.applyBookmarksToMap();
+      const count = this.bookmarksData.bookmarks?.length ?? 0;
+      const btn = document.getElementById('btn-bookmarks');
+      if (btn) btn.title = `Signets et lieux enregistrés (${count}) — import Google Takeout / export KML`;
+      if (!$('bookmarks-panel').classList.contains('hidden')) this.renderBookmarksPanel();
+    })().finally(() => { this.bookmarksLoading = null; });
+    return this.bookmarksLoading;
+  }
+
+  private applyBookmarksToMap(): void {
+    const list = (this.bookmarksData.bookmarks ?? []).filter((b) => b && Number.isFinite(Number(b.lon)) && Number.isFinite(Number(b.lat)));
+    this.renderer.builtinOverlay.bookmarks = list.map((b) => ({ id: String(b.id), name: String(b.name), lon: Number(b.lon), lat: Number(b.lat), list: b.list }));
+  }
+
+  private currentViewForBookmark(): { lon: number; lat: number; view: { dist: number; yaw: number; pitch: number; exag: number; imagerySource: string } } {
+    const c = this.renderer.camera.getState();
+    return {
+      lon: Number(c.lon.toFixed(5)), lat: Number(c.lat.toFixed(5)),
+      view: { dist: Number(c.distance.toFixed(3)), yaw: Number(c.yaw.toFixed(2)), pitch: Number(c.pitch.toFixed(2)), exag: Number(this.store.get('exaggeration')), imagerySource: String(this.store.get('imagerySource') || 'esri') },
+    };
+  }
+
+  private bookmarksListOptions(selected?: string): string {
+    const lists = [...new Set([...(this.bookmarksData.lists ?? ['Mes signets']), ...(this.bookmarksData.bookmarks ?? []).map((b) => String(b.list || 'Mes signets'))])];
+    return lists.map((l) => `<option value="${escapeHtml(l)}"${l === selected ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('');
+  }
+
+  private renderBookmarksPanel(): void {
+    const content = $('bookmarks-content');
+    const data = this.bookmarksData;
+    const bookmarks = [...(data.bookmarks ?? [])].sort((a, b) => String(a.list || '').localeCompare(String(b.list || ''), 'fr') || String(a.name || '').localeCompare(String(b.name || ''), 'fr'));
+    const lists = [...new Set([...(data.lists ?? ['Mes signets']), ...bookmarks.map((b) => String(b.list || 'Mes signets'))])];
+    const cur = this.currentViewForBookmark();
+    const groups = lists.map((list) => {
+      const items = bookmarks.filter((b) => String(b.list || 'Mes signets') === list);
+      if (!items.length) return '';
+      const rows = items.map((b) => {
+        const id = escapeHtml(String(b.id));
+        if (this.editingBookmarkId === b.id) {
+          return `<div class="bm-row" data-id="${id}"><form class="bm-edit-form" data-bm-edit="${id}">
+            <div class="bm-form-row"><input class="bm-input" name="name" value="${escapeHtml(b.name || '')}" placeholder="Nom" required maxlength="200"><input class="bm-input" name="list" list="bm-lists" value="${escapeHtml(b.list || 'Mes signets')}" placeholder="Liste"></div>
+            <div class="bm-form-row"><input class="bm-input" name="note" value="${escapeHtml(b.note || '')}" placeholder="Note"><input class="bm-input" name="address" value="${escapeHtml(b.address || '')}" placeholder="Adresse"></div>
+            <div class="bm-form-row"><input class="bm-input" name="lon" type="number" step="0.00001" value="${Number(b.lon)}" placeholder="Longitude"><input class="bm-input" name="lat" type="number" step="0.00001" value="${Number(b.lat)}" placeholder="Latitude"><button class="bm-btn primary" type="submit">Enregistrer</button><button class="bm-btn" type="button" data-bm-action="cancel-edit">Annuler</button></div>
+          </form></div>`;
+        }
+        const src = b.source === 'google-takeout' ? '<span class="bm-src">Google Takeout</span>' : b.source === 'local' ? '' : `<span class="bm-src">${escapeHtml(String(b.source || ''))}</span>`;
+        const meta = [
+          `${formatNumberFr(Number(b.lat), 5)}°, ${formatNumberFr(Number(b.lon), 5)}°`,
+          b.address ? escapeHtml(b.address) : '',
+          b.note ? escapeHtml(b.note) : '',
+        ].filter(Boolean).join(' · ');
+        return `<div class="bm-row" data-id="${id}">
+          <div class="bm-main"><div class="bm-name">★ ${escapeHtml(b.name || 'Sans nom')}${src}</div><div class="bm-meta">${meta}</div></div>
+          <div class="bm-actions"><button class="bm-btn primary" type="button" data-bm-action="go" data-id="${id}">Aller</button><button class="bm-btn" type="button" data-bm-action="edit" data-id="${id}">Modifier</button><button class="bm-btn danger" type="button" data-bm-action="delete" data-id="${id}">Supprimer</button></div>
+        </div>`;
+      }).join('');
+      return `<section class="bm-group" data-bm-list="${escapeHtml(list)}"><div class="bm-group-head">★ ${escapeHtml(list)} · ${items.length}</div>${rows}</section>`;
+    }).join('');
+    content.innerHTML = `
+      <p class="bm-intro">Les signets sont stockés localement dans <code>cache/bookmarks/bookmarks.json</code> (ignoré par Git). Google n’expose pas d’API publique pour les lieux enregistrés d’un compte : importe ton export <strong>Google Takeout</strong> (<em>Saved Places.json</em>, KML ou CSV), édite les lieux ici, puis réexporte en <strong>KML</strong> (Google My Maps), GeoJSON ou CSV.</p>
+      <form id="bm-add-form" class="bm-form">
+        <div class="bm-form-row"><input class="bm-input" id="bm-name" name="name" placeholder="Nom du signet (vue actuelle)" maxlength="200"><input class="bm-input" id="bm-list" name="list" list="bm-lists" value="Mes signets" placeholder="Liste"></div>
+        <div class="bm-form-row"><input class="bm-input" id="bm-note" name="note" placeholder="Note (optionnel)" maxlength="2000"><button class="keys-btn" type="submit">★ Ajouter la vue actuelle</button></div>
+        <datalist id="bm-lists">${this.bookmarksListOptions()}</datalist>
+        <div class="bm-coords">Vue actuelle : ${formatNumberFr(cur.lat, 5)}°, ${formatNumberFr(cur.lon, 5)}° · zoom ${formatNumberFr(cur.view.dist, 2)} km · ${cur.view.imagerySource}</div>
+      </form>
+      <div class="bm-tools">
+        <label class="keys-btn bm-file-label" title="Importer Saved Places.json, KML ou CSV exporté de Google Takeout / Google My Maps">Importer Google Takeout<input id="bm-import-file" type="file" accept=".json,.geojson,.kml,.csv,application/json,application/geo+json,application/vnd.google-earth.kml+xml,text/csv" hidden></label>
+        <select id="bm-import-mode" class="bm-select" title="Mode d’import"><option value="merge">Fusionner</option><option value="replace">Remplacer tout</option></select>
+        <span class="bm-sep"></span>
+        <select id="bm-export-format" class="bm-select" title="Format d’export"><option value="kml">KML (Google My Maps)</option><option value="geojson">GeoJSON</option><option value="csv">CSV</option></select>
+        <button class="keys-btn" type="button" data-bm-action="export">Exporter</button>
+      </div>
+      ${groups || '<p class="bm-empty">Aucun signet pour l’instant : ajoute la vue actuelle ou importe tes lieux enregistrés Google Takeout.</p>'}
+      <p class="keys-foot">Astuce : dans Google Takeout, coche « Maps (your places) » ; le fichier <em>Saved Places.json</em> (ou un KML/CSV de Google My Maps) s’importe tel quel. Les coordonnées et notes restent modifiables localement ; aucune donnée n’est envoyée à Google.</p>`;
+  }
+
+  private async toggleBookmarksPanel(): Promise<void> {
+    const panel = $('bookmarks-panel');
+    if (!panel.classList.contains('hidden')) { this.closeBookmarksPanel(); return; }
+    panel.classList.remove('hidden');
+    await this.loadBookmarks();
+    this.renderBookmarksPanel();
+  }
+  private closeBookmarksPanel(): void { $('bookmarks-panel').classList.add('hidden'); this.editingBookmarkId = null; }
+
+  private async onBookmarksClick(e: Event): Promise<void> {
+    const target = (e.target as HTMLElement).closest<HTMLElement>('[data-bm-action]');
+    if (!target) return;
+    const action = target.dataset.bmAction;
+    const id = target.dataset.id || '';
+    if (action === 'export') {
+      const fmt = (document.getElementById('bm-export-format') as HTMLSelectElement | null)?.value || 'kml';
+      const a = document.createElement('a');
+      a.href = `/api/bookmarks/export?format=${encodeURIComponent(fmt)}`;
+      a.download = `hypermap-signets.${fmt === 'geojson' ? 'geojson' : fmt}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      this.toast(`Export ${fmt.toUpperCase()} lancé`);
+      return;
+    }
+    if (action === 'go') {
+      const b = (this.bookmarksData.bookmarks ?? []).find((x) => x.id === id);
+      if (!b) return;
+      const v = b.view || {};
+      const dist = Math.max(0.1, Math.min(80, Number(v.dist) || 8));
+      this.closeBookmarksPanel();
+      this.renderer.camera.flyToLonLat(Number(b.lon), Number(b.lat), { distance: dist, yaw: Number.isFinite(Number(v.yaw)) ? Number(v.yaw) : undefined, pitch: Number.isFinite(Number(v.pitch)) ? Number(v.pitch) : 35 });
+      if (Number.isFinite(Number(v.exag))) this.store.set('exaggeration', Number(v.exag));
+      if (v.imagerySource && this.manifest.imagery?.sources?.some((s) => s.id === v.imagerySource)) this.store.set('imagerySource', String(v.imagerySource));
+      return;
+    }
+    if (action === 'edit') { this.editingBookmarkId = id; this.renderBookmarksPanel(); return; }
+    if (action === 'cancel-edit') { this.editingBookmarkId = null; this.renderBookmarksPanel(); return; }
+    if (action === 'delete') {
+      try {
+        const res = await fetch(`/api/bookmarks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        this.toast('Signet supprimé');
+        await this.loadBookmarks();
+        this.renderBookmarksPanel();
+      } catch (err) { this.toast(`Suppression impossible : ${(err as Error).message}`, 'error'); }
+    }
+  }
+
+  private async onBookmarksSubmit(e: Event): Promise<void> {
+    const form = e.target as HTMLFormElement;
+    try {
+      if (form.id === 'bm-add-form') {
+        const cur = this.currentViewForBookmark();
+        const name = ((document.getElementById('bm-name') as HTMLInputElement | null)?.value || '').trim() || `Vue ${formatNumberFr(cur.lat, 3)}°, ${formatNumberFr(cur.lon, 3)}°`;
+        const list = ((document.getElementById('bm-list') as HTMLInputElement | null)?.value || '').trim() || 'Mes signets';
+        const note = ((document.getElementById('bm-note') as HTMLInputElement | null)?.value || '').trim();
+        const res = await fetch('/api/bookmarks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, list, note, lon: cur.lon, lat: cur.lat, view: cur.view, source: 'local' }) });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+        this.toast(`Signet « ${name} » ajouté`);
+        await this.loadBookmarks();
+        this.renderBookmarksPanel();
+        return;
+      }
+      const editId = form.dataset.bmEdit;
+      if (editId) {
+        const fd = new FormData(form);
+        const body: Record<string, unknown> = {
+          name: String(fd.get('name') || '').trim(), list: String(fd.get('list') || '').trim() || 'Mes signets',
+          note: String(fd.get('note') || ''), address: String(fd.get('address') || ''),
+          lon: Number(fd.get('lon')), lat: Number(fd.get('lat')),
+        };
+        const res = await fetch(`/api/bookmarks/${encodeURIComponent(editId)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+        this.editingBookmarkId = null;
+        this.toast('Signet mis à jour');
+        await this.loadBookmarks();
+        this.renderBookmarksPanel();
+      }
+    } catch (err) { this.toast(`Enregistrement impossible : ${(err as Error).message}`, 'error'); }
+  }
+
+  private async importBookmarkFile(file: File, mode: string): Promise<void> {
+    try {
+      const content = await file.text();
+      const res = await fetch('/api/bookmarks/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: file.name, content, mode }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      this.toast(`Import ${data.format || file.name} : ${data.imported ?? 0} ajouté(s), ${data.updated ?? 0} mis à jour`);
+      await this.loadBookmarks();
+      this.renderBookmarksPanel();
+    } catch (err) { this.toast(`Import impossible : ${(err as Error).message}`, 'error'); }
   }
 
   dispose(): void { this.unsubStore(); this.unsubRegistry(); }

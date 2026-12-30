@@ -44,7 +44,8 @@ describe('registre des calques', () => {
     expect(moduleHasLayers('quebec-data')).toBe(true);
     expect(moduleHasLayers('sunlight')).toBe(false);
     expect(moduleGroup('hydrography')).toBe('scene');
-    expect(moduleGroup('cadastre')).toBe('socle');
+    expect(moduleGroup('quebec-data')).toBe('socle');
+    expect(moduleGroup('altimetry')).toBe('socle');
     expect(moduleGroup('minimap')).toBe('habillage');
     expect(parseMuteList('a, b,,a')).toEqual(['a', 'b']);
     expect(isModuleMuted({ mutedModules: 'hydrography' }, 'hydrography')).toBe(true);

@@ -20,6 +20,7 @@
             <button id="btn-rotate" class="icon-btn" title="Rotation automatique (Espace)" aria-pressed="false">⟳</button>
             <button id="btn-reset" class="icon-btn" title="Vue initiale (0)">⌂</button>
             <button id="btn-link" class="icon-btn" title="Copier le lien de la vue">🔗</button>
+            <button id="btn-bookmarks" class="icon-btn" title="Signets et lieux enregistrés (Google Takeout)">🔖</button>
             <button id="btn-cache" class="icon-btn" title="Cache local et mode hors-ligne">💾</button>
             <button id="btn-licenses" class="icon-btn" title="Licences, sources et fonctionnalités">⚖</button>
             <button id="btn-keys" class="icon-btn" title="Clés API et configuration">🔑</button>
@@ -121,6 +122,14 @@
             <button class="modal-close" id="keys-close" aria-label="Fermer">×</button>
             <h2 id="keys-title">Clés API et configuration</h2>
             <div id="keys-content" class="cache-content">Chargement…</div>
+          </div>
+        </div>
+
+        <div id="bookmarks-panel" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="bookmarks-title">
+          <div class="modal-card bookmarks-card">
+            <button class="modal-close" id="bookmarks-close" aria-label="Fermer">×</button>
+            <h2 id="bookmarks-title">Signets &amp; lieux enregistrés</h2>
+            <div id="bookmarks-content" class="cache-content">Chargement…</div>
           </div>
         </div>
 

@@ -494,6 +494,36 @@ try {
   check('Menu de configuration des clés API (🔑)', Boolean(keysPanel.open && keysPanel.rows === 2 && keysPanel.inputsEmpty && /\.env/.test(keysPanel.text) && /RealtyAPI/.test(keysPanel.text) && /FIRMS/.test(keysPanel.text)), `${keysPanel.rows} clé(s) configurables, champs vides, stockage .env côté serveur`);
   await page.locator('#keys-close').click();
 
+  // Signets : ajout de la vue, édition, import Google Takeout KML, repères carte, export et nettoyage.
+  const stamp = Date.now();
+  const bmName = `E2E Signet ${stamp}`;
+  const bmEdited = `${bmName} édité`;
+  const kmlName = `E2E Café ${stamp}`;
+  await page.locator('#btn-bookmarks').click();
+  await page.waitForSelector('#bm-add-form', { timeout: 10000 });
+  await page.fill('#bm-name', bmName);
+  await page.fill('#bm-list', 'E2E');
+  await page.fill('#bm-note', 'note e2e');
+  await page.locator('#bm-add-form button[type="submit"]').click();
+  await page.waitForFunction((n) => [...document.querySelectorAll('.bm-name')].some((el) => (el.textContent || '').includes(n)), bmName, { timeout: 10000 });
+  const bmRow = page.locator('.bm-row', { hasText: bmName }).first();
+  await bmRow.locator('[data-bm-action="edit"]').click();
+  await page.fill('.bm-edit-form input[name="name"]', bmEdited);
+  await page.locator('.bm-edit-form button[type="submit"]').click();
+  await page.waitForFunction((n) => [...document.querySelectorAll('.bm-name')].some((el) => (el.textContent || '').includes(n)), bmEdited, { timeout: 10000 });
+  const kmlSample = `<?xml version="1.0"?><kml><Document><Folder><name>E2E Liste</name><Placemark><name>${kmlName}</name><description>Bon café</description><Point><coordinates>-73.6,45.51,0</coordinates></Point></Placemark></Folder></Document></kml>`;
+  await page.setInputFiles('#bm-import-file', { name: 'Saved Places.kml', mimeType: 'application/vnd.google-earth.kml+xml', buffer: Buffer.from(kmlSample) });
+  await page.waitForFunction((n) => [...document.querySelectorAll('.bm-name')].some((el) => (el.textContent || '').includes(n)), kmlName, { timeout: 10000 });
+  const bmExport = await (await fetch(`${BASE}/api/bookmarks/export?format=kml`)).text();
+  const bmGeo = await (await fetch(`${BASE}/api/bookmarks/export?format=geojson`)).json();
+  const bmState = await page.evaluate(() => ({ pins: window.hypermap.renderer.builtinOverlay.bookmarks.length, open: !document.getElementById('bookmarks-panel').classList.contains('hidden') }));
+  const bmStore = await (await fetch(`${BASE}/api/bookmarks`)).json();
+  for (const b of bmStore.bookmarks || []) if (String(b.name).startsWith('E2E ')) await fetch(`${BASE}/api/bookmarks/${encodeURIComponent(b.id)}`, { method: 'DELETE' });
+  const bmAfter = await (await fetch(`${BASE}/api/bookmarks`)).json();
+  const bmLeft = (bmAfter.bookmarks || []).filter((b) => String(b.name).startsWith('E2E ')).length;
+  await page.locator('#bookmarks-close').click();
+  check('Signets : ajout/édition de vue, import Google Takeout, repères et export KML/GeoJSON', Boolean(bmExport.includes(kmlName) && bmExport.includes('<name>E2E Liste</name>') && bmGeo.features.some((f) => f.properties.name === bmEdited) && bmState.pins >= 2 && bmState.open && bmLeft === 0), `export KML=${bmExport.includes(kmlName)}, GeoJSON=${bmGeo.features.length} entrées, repères=${bmState.pins}, nettoyage=${bmLeft === 0}`);
+
   // Plugin RealtyAPI : chargé, clé côté serveur uniquement, proxy protégé (requêtes hors navigateur pour ne pas polluer la console).
   const realtyDom = await page.evaluate(() => ({ group: Boolean(document.querySelector('.ctrl-group[data-plugin="realtyapi"]')), overlay: window.hypermap.renderer.overlay.ids().includes('realtyapi-overlay'), radiusControl: Boolean(document.querySelector('[data-control="realtyapi/realty-radius"]')), controls: document.querySelectorAll('.ctrl-group[data-plugin="realtyapi"] .ctrl').length }));
   const realtyStatus = await (await fetch(`${BASE}/api/realty/status`)).json();

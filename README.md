@@ -157,6 +157,10 @@ sous le curseur.
 
 Les libellés 2D (villes, montagnes, eau, bassins, rues) sont testés par ligne de vue sur le MNT : ceux dont le lieu est caché par une crête ne sont plus dessinés par-dessus le relief. Les rubans et bâtiments 3D (`DetailLayer`, `NetworksLayer`, `VectorLayer`, `BasinLayer`) appliquent le même test d’occlusion dans leurs shaders de fragments : les routes, rails, ponts et bâtiments situés derrière une montagne sont masqués, tandis que les ponts réellement visibles au-dessus de la silhouette restent affichés. Le repère de recherche reste toujours visible.
 
+### Signets locaux et lieux enregistrés Google Takeout
+
+Le bouton **🔖** ouvre le panneau **Signets & lieux enregistrés** : ajout de la vue actuelle, édition (nom, liste, note, adresse, coordonnées), suppression, repères ★ sur la carte et vol vers le lieu. Les lieux enregistrés d’un compte Google Maps s’importent via **Google Takeout** (`Saved Places.json`, KML ou CSV), s’éditent localement puis s’exportent en **KML** (Google My Maps), GeoJSON ou CSV — Google n’expose pas d’API publique pour éditer directement les listes du compte. Détails : [docs/BOOKMARKS.md](docs/BOOKMARKS.md).
+
 ### Source HyperMap Master (paramétrable, multi-sources)
 
 La source d’imagerie **HyperMap Master** combine le bitmap fusionné harmonisé et des tuiles HD composites choisies par tuile/zoom (dépôt privé, cache Google local, Esri, repli z20 Esri agrandi), avec un rehaussement réglable dans le shader du terrain (profil Naturel/Ultra/Analytique/Personnalisé, netteté, contraste, saturation — groupe *Altimétrie*). S’y ajoute la **végétation 3D reconstituée** multi-sources (`npm run data:3d`, couche WebGL *Végétation 3D*, échelle et densité paramétrables). Spécification et limites : [docs/HYPERMAP_MASTER.md](docs/HYPERMAP_MASTER.md).
@@ -574,10 +578,10 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 50 tests unitaires Vitest
+npm test             # 53 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 65 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 66 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 

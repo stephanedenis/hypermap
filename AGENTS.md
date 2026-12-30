@@ -42,7 +42,7 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 65 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 66 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
@@ -79,6 +79,7 @@ src/
   layers/vegetation-layer.ts  arbres 3D instanciés (feuillus/conifères) reconstitués multi-sources, paramétrables
   overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, montagnes/collines, eau, bassins, rues)
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
+  overlays/                OverlayManager + BuiltinOverlay (libellés + pastilles de signets)
   plugins/builtins.ts      7 plugins intégrés (altimétrie, hydrographie, voirie, réseaux/bâtiments 3D, repères, navigation, données Québec)
   ui/app-ui.ts             DOM : HUD, préréglages, contrôles, recherche intelligente, cache, fiche de lot, aide
 plugins/                   plugins externes (sunlight, graticule, minimap, gods-eye-view + data licenciées + licenses.json/features.json, realtyapi)
@@ -92,11 +93,12 @@ server/search-proxy.mjs    index local (toponymie/rues) + adresses Nominatim en 
 server/gev-proxy.mjs       proxy God's Eye View (/api/gev/{flights,mil,quakes,satellites,fires}) + cache cache/gev
 server/realty-proxy.mjs    proxy RealtyAPI (/api/realty/{status,search,details}) ; clé serveur, cache cache/realty
 server/config-proxy.mjs    clés API (GET/POST /api/config/keys) : statuts seulement, écriture .env atomique 0600
+server/bookmarks.mjs       signets locaux (/api/bookmarks CRUD/listes), import Google Takeout JSON/KML/CSV, export KML/GeoJSON/CSV ; stockage cache/bookmarks/
 server/env.mjs             chargement local de .env (ignoré, valeurs jamais journalisées) ; .env.example fourni
 scripts/cache.mjs          CLI cache:stats / cache:preload (Chrome headless) / cache:clear
 server/detail-proxy.mjs    tuiles OpenFreeMap z12–z14 → rues, rails, sentiers, ruisseaux, eau, bâtiments 3D, libellés (/api/detail)
 data/                      données de base locales, généré, ignoré par Git
-cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, overlays, detail, lots, search, gev, realty, season-model, source-plan, annotation-queue), ignoré par Git
+cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, overlays, detail, lots, search, gev, realty, season-model, source-plan, annotation-queue, bookmarks), ignoré par Git
 ```
 
 ### Invariants et pièges à connaître
@@ -301,6 +303,7 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   une reconstitution IA ; aucune sortie IA ne doit être présentée comme réelle, pas de Google dans le dépôt privé ni
   dans un jeu d’entraînement redistribué. Matériel : 2 × RTX 5000 16 Go, 2 × Xeon 40 threads, 125 Go RAM, PyTorch
   CUDA ; diffusers/transformers/onnx et modèles vision non installés (ne rien télécharger sans accord).
+- **Signets & lieux enregistrés Google Maps** : `server/bookmarks.mjs` expose `/api/bookmarks` (GET/POST/PUT/DELETE), `/api/bookmarks/lists`, `/api/bookmarks/import` (Saved Places JSON/GeoJSON, KML, CSV) et `/api/bookmarks/export?format=kml|geojson|csv` ; stockage local `cache/bookmarks/bookmarks.json` (ignoré par Git, cross-origin refusé). UI : bouton 🔖 `#btn-bookmarks`, panneau `#bookmarks-panel` (AppUI `loadBookmarks/renderBookmarksPanel/onBookmarksClick/onBookmarksSubmit/importBookmarkFile`), repères ★ dans `BuiltinOverlay.bookmarks` ; clic Aller = `camera.flyToLonLat` + restauration vue/exagération/source. Google n'expose pas d'API publique pour les listes « Enregistrés » d'un compte : l'accès se fait par import Google Takeout et export KML (Google My Maps)/GeoJSON/CSV ; ne pas prétendre à une synchronisation bidirectionnelle. Doc `docs/BOOKMARKS.md` ; tests `tests/unit/bookmarks.test.ts` + contrôle e2e « Signets ».
 - **Recherche intelligente** : `server/search-proxy.mjs` construit un index mémoire (toponymie complète + rues
   regroupées par nom) : normalisation accents/apostrophes/tirets, abréviations (`st`→saint, `boul`→boulevard, `mt`→mont),
   préfixes de mots, petite faute de frappe, classement pertinence/population/proximité. `/api/search?q=&lat=&lon=&online=0|1`
@@ -409,14 +412,14 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 
 ## Tests et vérification
 
-- `npm test` : 50 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
+- `npm test` : 53 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
   OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, aspect en degrés, URL WMS/ArcGIS, HD et
   tuiles natives ; cache local : racine/env, sous-dossiers, statistiques ; recherche : normalisation, abréviations,
-  score ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D, modules/groupes et interrupteurs maîtres ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
+  score ; signets (parse Saved Places GeoJSON/KML/CSV, URLs Google Maps, exports KML/GeoJSON/CSV) ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D, modules/groupes et interrupteurs maîtres ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 65 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 60 contrôles, occlusion terrain des libellés 2D à vue rasante, provenance HyperMap Master, végétation 3D reconstituée, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques distribués par module avec interrupteurs maîtres module/groupe, réordonnancement/opacité, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 66 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 60 contrôles, occlusion terrain des libellés 2D à vue rasante, provenance HyperMap Master, signets/import Google Takeout/export KML, végétation 3D reconstituée, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques distribués par module avec interrupteurs maîtres module/groupe, réordonnancement/opacité, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

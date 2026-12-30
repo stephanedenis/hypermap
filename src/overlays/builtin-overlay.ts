@@ -38,6 +38,8 @@ export class BuiltinOverlay {
   probe: ProbeInfo | null = null;
   probeScreen: { x: number; y: number } | null = null;
   searchPin: { lon: number; lat: number; name: string; kind?: string; detail?: string } | null = null;
+  /** Signets affichés sur la carte (pastilles étoile + nom). */
+  bookmarks: Array<{ id: string; name: string; lon: number; lat: number; list?: string }> = [];
 
   draw(ctx: CanvasRenderingContext2D, frame: OverlayFrame): void {
     const { width: w, height: h, state } = frame;
@@ -380,6 +382,31 @@ export class BuiltinOverlay {
     }
 
     // --- Repère de recherche (dernier résultat sélectionné dans le champ de recherche)
+    // Signets : pastilles étoile visibles (même derrière une crête, comme repères de navigation).
+    if (this.bookmarks.length) {
+      ctx.save();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const bm of this.bookmarks) {
+        const pr = frame.project(bm.lon, bm.lat, 0);
+        if (!pr.visible || pr.x < -40 || pr.x > w + 40 || pr.y < 60 || pr.y > h - 40) continue;
+        ctx.beginPath(); ctx.arc(pr.x, pr.y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 157, 60, 0.92)'; ctx.fill();
+        ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(255, 246, 230, 0.95)'; ctx.stroke();
+        ctx.fillStyle = '#211406'; ctx.font = '700 10px ' + FONT_STACK; ctx.fillText('★', pr.x, pr.y + 0.5);
+        if (pr.x > 330 && pr.x < w - 20 && pr.y > 80 && pr.y < h - 60) {
+          ctx.font = '650 10px ' + FONT_STACK;
+          const tw = ctx.measureText(bm.name).width;
+          const lx = Math.max(8, Math.min(w - tw - 12, pr.x - tw / 2 - 4));
+          const ly = pr.y + 14;
+          ctx.fillStyle = 'rgba(7, 14, 22, 0.72)';
+          ctx.fillRect(lx, ly - 1, tw + 8, 14);
+          ctx.fillStyle = '#ffe1b8'; ctx.textAlign = 'left'; ctx.fillText(bm.name, lx + 4, ly + 6);
+          ctx.textAlign = 'center';
+        }
+      }
+      ctx.restore();
+    }
+
     if (this.searchPin) {
       const sp = this.searchPin;
       const pr = frame.project(sp.lon, sp.lat, 0);
