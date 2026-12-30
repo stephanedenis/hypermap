@@ -24,6 +24,13 @@ meilleur matériau disponible et en ajoutant une restitution 3D fine multi-sourc
 - **Contrôles** (groupe *Altimétrie*) : Profil HyperMap Master, Netteté, Contraste, Saturation — l'état est encodé
   dans le permalien comme les autres réglages non par défaut.
 
+### Provenance des tuiles
+
+`GET /api/hypermap/master/info` (`server/overlay-proxy.mjs`, `masterProvenance`) expose les origines utilisées pour
+les tuiles servies (dépôt privé `repo`, cache Google local `google-local`, Esri `esri`, repli z20 `esri-upscaled`),
+les 20 dernières tuiles et la politique de composition ; les compteurs sont persistés (débounce 400 ms) dans
+`cache/hd-tiles/hypermap/provenance.json`. La route est protégée par la même règle cross-origin que le reste du serveur.
+
 ## 2. Modélisation 3D fine multi-tuiles
 
 - Les bâtiments 3D proviennent du détail OpenMapTiles/OSM z14 (hauteurs `render_height`) et sont extrudés avec

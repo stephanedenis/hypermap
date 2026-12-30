@@ -503,6 +503,7 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Végétation 3D reconstituée multi-sources | Orthomosaïque fusionnée, modèle de scène multi-années, MNT | `scripts/data/build_3d_model.py` (`npm run data:3d`) | `data/3d-model/vegetation.json` (instances d’arbres, local) |
 | Bâtiments 3D colorés | Empreintes/hauteurs OSM z14 + couleurs de toiture/façade de l’orthomosaïque fusionnée | `scripts/data/build_3d_buildings.mjs` + `sample_building_colors.py` (`npm run data:3d`) | `data/3d-model/buildings.json` (couleurs réelles, local) |
 | Plan d’approvisionnement images/détection | Cache HD, dépôt privé, STAC Sentinel-2/Sentinel-1, modèle de scène, modèles 3D | `scripts/data/plan_sources.py` (`npm run sources:plan`) | `cache/source-plan/plan.json`, `sentinel2-scenes.json`, `sentinel1-scenes.json`, `priority.json`, `history.jsonl` |
+| File d’annotation/détection | Cellules prioritaires, modèle de scène, modèles 3D | `scripts/data/build_annotation_queue.py` (`npm run annotations:plan`) | `cache/annotation-queue/queue.json` |
 | Imagerie (6 sources + `fusion`) | Google Satellite z10, Esri World Imagery z10, EOX Sentinel-2 cloudless 2025 et 2020 z10, NASA GIBS MODIS Terra 2024-09-15 z9, USGS NAIP z10 ; fusion dérivée des bases disponibles | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud, repli Esri ; fusion qualité/netteté/nuages/couleur | `data/raster/imagery-<id>.jpg`, `imagery-fusion.jpg`, `imagery.json`, `imagery-fusion.json` |
 | Orthomosaïque fine depuis cache | tuiles HD en cache (`cache/hd-tiles/<source>/<z>/<x>_<y>.jpg`) | `scripts/data/fuse_imagery.py ortho [--repo ../hypermap-tiles --seasons …]` | `data/ortho/<nom>.jpg` + `.jgw` + `.json` ; `cache/hd-tiles/fusion/` ; dépôt privé `tiles/<saison>/<z>/…` + métadonnées inférées (quadtree reconstruit dynamiquement) |
 | Vecteurs | OpenFreeMap / OpenMapTiles / OpenStreetMap, z6 à z11 | Découpage MVT, simplification Douglas-Peucker (0,1 km à z11 pour l'eau), filtrage des petits plans d'eau, rubans, lieux, sommets, noms de routes (z10/z11) | `data/vectors/z6..z11.hmpk` (2,9 Mo à 190 Mo) |
@@ -576,7 +577,7 @@ reproductible.
 npm test             # 50 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 64 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 65 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 

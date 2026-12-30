@@ -82,6 +82,17 @@ soleil/date/heure, priorités de détection calculées. Le plan recommande de co
 par zones prioritaires, d’étendre le dépôt privé en feuilles fines, et d’utiliser les scènes datées pour la
 phénologie/neige.
 
+### File d’annotation et de détection (`npm run annotations:plan`)
+
+`scripts/data/build_annotation_queue.py` croise `priorityCells`, le modèle de scène et les modèles 3D existants pour
+écrire `cache/annotation-queue/queue.json` : **44 tâches** au dernier run (12 cellules d'acquisition+annotation,
+30 cellules d'annotation ciblées bâti/voirie, canopée/espèces, changements — 10 par axe — et 2 revues des modèles 3D
+végétation/bâtiments), avec centre/bbox, cibles d'objets (`building_footprints`, `roof_colors`,
+`road_and_rail_centerlines`, `tree_crowns`, `canopy_height`, `species_broadleaf_conifer`, `water_bodies`,
+`new_or_changed_buildings`…), signaux, sources suggérées et statut `todo`. C'est l'entrée directe d'une boucle
+d'apprentissage actif : annoter/corriger humainement ou avec des modèles locaux (SAM2/SegFormer/RT-DETR), puis
+ré-entraîner et republier les modèles 3D/cache privé.
+
 ## 5. Conformité et garde-fous
 
 - Aucune image tierce dans Git ; pas de Google dans le dépôt privé ; licences/attributions recopiées dans les

@@ -144,6 +144,61 @@ async function getMasterHdTile(root, z, x, y) {
   }
 }
 
+
+// Provenance de la source HyperMap Master : comptage des tuiles servies par origine (dépôt privé, Google local,
+// Esri, repli z20 agrandi), écrit dans cache/hd-tiles/hypermap/provenance.json (débounce 400 ms).
+const masterProv = new Map();
+function loadMasterProv(root) {
+  let st = masterProv.get(root);
+  if (st) return st;
+  st = { version: 1, updatedAt: null, totals: { repo: 0, 'google-local': 0, esri: 0, 'esri-upscaled': 0 }, recent: [], dirty: false, timer: null };
+  try {
+    const file = path.join(cacheDir(root, 'hd-tiles', 'hypermap'), 'provenance.json');
+    if (fs.existsSync(file)) {
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      for (const k of Object.keys(st.totals)) st.totals[k] = Number(d.totals?.[k] ?? 0);
+      st.recent = Array.isArray(d.recent) ? d.recent.slice(0, 50) : [];
+      st.updatedAt = d.updatedAt ?? null;
+    }
+  } catch { /* provenance illisible : repart de zéro */ }
+  masterProv.set(root, st);
+  return st;
+}
+function recordMasterOrigin(root, origin, z, x, y) {
+  if (!origin) return;
+  const st = loadMasterProv(root);
+  st.totals[origin] = (st.totals[origin] ?? 0) + 1;
+  st.recent.unshift({ z, x, y, origin, at: new Date().toISOString() });
+  if (st.recent.length > 50) st.recent.length = 50;
+  st.updatedAt = new Date().toISOString();
+  st.dirty = true;
+  if (!st.timer) {
+    st.timer = setTimeout(() => { st.timer = null; flushMasterProv(root); }, 400);
+    st.timer.unref?.();
+  }
+}
+function flushMasterProv(root) {
+  const st = loadMasterProv(root);
+  if (!st.dirty) return;
+  try {
+    const dir = cacheDir(root, 'hd-tiles', 'hypermap');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'provenance.json'), JSON.stringify({ version: 1, updatedAt: st.updatedAt, totals: st.totals, recent: st.recent }, null, 2));
+    st.dirty = false;
+  } catch { /* écriture best-effort */ }
+}
+export function masterProvenance(root) {
+  flushMasterProv(root);
+  const st = loadMasterProv(root);
+  return {
+    source: 'hypermap',
+    maxZoom: HD_TILE_SOURCES.hypermap.maxZoom,
+    policy: ['dépôt privé hypermap-tiles (saison real, quadtree dynamique)', 'cache local Google (jamais de nouvel appel Google)', 'Esri (cache/réseau, z≤19)', 'repli z20 : quadrant Esri z19 agrandi (cache local)'],
+    provenance: { updatedAt: st.updatedAt, totals: { ...st.totals }, recent: st.recent.slice(0, 20) },
+    cache: 'cache/hd-tiles/hypermap/',
+  };
+}
+
 async function getHdTile(root, sourceId, z, x, y) {
   const source = HD_TILE_SOURCES[sourceId];
   if (!source) return null;
@@ -391,6 +446,10 @@ export async function handleOverlayApi(req, res, urlObj, root) {
     }
     return true;
   }
+  if (pathname === '/api/hypermap/master/info') {
+    json(200, masterProvenance(root));
+    return true;
+  }
   if (pathname === '/api/fusion-tiles/info') {
     json(200, fusionRepoInfo());
     return true;
@@ -409,6 +468,7 @@ export async function handleOverlayApi(req, res, urlObj, root) {
     if (!inRange || (!source.local && !buildHdTileUrl(sourceId, z, x, y))) { json(400, { error: 'coordonnées de tuile invalides ou zoom hors limite' }); return true; }
     try {
       const result = await getHdTile(root, sourceId, z, x, y);
+      if (sourceId === 'hypermap' && result) recordMasterOrigin(root, result.origin || 'esri', z, x, y);
       res.writeHead(200, {
         'Content-Type': result.mime, 'Content-Length': result.buffer.length, 'Cache-Control': 'private, max-age=86400',
         'X-HyperMap-Tile': `${sourceId}/${z}/${x}/${y}`, 'X-HyperMap-Cache': result.cached ? 'hit' : 'miss',

@@ -41,6 +41,7 @@ export function cacheStats(root) {
     'fusion-quadtree': 'Quadtree fusion reconstruit dynamiquement (cache)',
     'season-model': 'Modèle de scène saisonnier multi-années (features par cellule)',
     'source-plan': 'Plan d’approvisionnement images sources & priorités de détection',
+    'annotation-queue': 'File d’annotation et de détection d’objets à reconstruire',
     detail: 'Tuiles vectorielles de détail (rues, eau, libellés)',
     lots: 'Fiches de lots cadastraux',
     search: 'Recherches géocodées (adresses, cache hors-ligne)',

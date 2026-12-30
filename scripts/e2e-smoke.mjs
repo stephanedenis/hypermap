@@ -193,6 +193,10 @@ try {
   await page.waitForFunction(() => window.hypermap.store.get('masterSaturation') < 0.8, null, { timeout: 8000 }).catch(() => {});
   const master = await page.evaluate(() => { const hm = window.hypermap; return { active: hm.renderer.terrain.currentImageryId, cached: hm.renderer.terrain.hasImagery('hypermap'), profile: hm.store.get('masterProfile'), sat: hm.store.get('masterSaturation'), contrast: hm.store.get('masterContrast'), gl: hm.renderer.gl.getError() }; });
   check('Source HyperMap Master : changement à chaud et profil de rehaussement', Boolean(master.active === 'hypermap' && master.cached && master.profile === 'analytic' && Math.abs(master.sat - 0.75) < 0.02 && Math.abs(master.contrast - 0.25) < 0.02 && master.gl === 0), `source ${master.active}, profil ${master.profile}, saturation ${master.sat}, contraste ${master.contrast}`);
+  const prov = await (await fetch(`${BASE}/api/hypermap/master/info`)).json().catch(() => ({}));
+  const provTotals = prov.provenance?.totals || {};
+  const provSum = Object.values(provTotals).reduce((a, b) => a + Number(b || 0), 0);
+  check('Provenance HyperMap Master : origines des tuiles composites suivies', Boolean(prov.source === 'hypermap' && prov.maxZoom === 20 && Array.isArray(prov.policy) && prov.policy.length === 4 && provSum > 0 && Array.isArray(prov.provenance?.recent)), `origines ${JSON.stringify(provTotals)}`);
   await imagerySelect.selectOption('esri');
   await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'esri', null, { timeout: 8000 }).catch(() => {});
 
