@@ -78,6 +78,10 @@ export const HD_TILE_SOURCES = {
   // Source maître HyperMap : meilleure tuile disponible par tuile/zoom (dépôt privé, cache Google local,
   // Esri, repli Esri z19 agrandi par quadrant à z20), rehaussée dans le shader du terrain.
   hypermap: { maxZoom: 20, ext: 'jpg', local: true, localSeason: 'master', url: () => null },
+  // Variantes saisonnières simulées par IA locale (cache/ai/seasonal/<saison>/tiles/z16-z17), repli HyperMap réel.
+  'hypermap-autumn': { maxZoom: 17, ext: 'jpg', local: true, localSeason: 'ai-autumn', url: () => null },
+  'hypermap-winter': { maxZoom: 17, ext: 'jpg', local: true, localSeason: 'ai-winter', url: () => null },
+  'hypermap-spring': { maxZoom: 17, ext: 'jpg', local: true, localSeason: 'ai-spring', url: () => null },
 };
 
 export function hdImageryPublic() {
@@ -199,6 +203,18 @@ export function masterProvenance(root) {
   };
 }
 
+
+// Tuiles saisonnières IA simulées : lues dans cache/ai/seasonal/<saison>/tiles/<z>/<x>_<y>.jpg (z16–z17).
+// Hors zone/zoom, repli sur la source HyperMap Master réelle (jamais de mélange silencieux : la doc l'indique).
+async function getAiSeasonHdTile(root, season, z, x, y) {
+  if (!['autumn', 'winter', 'spring'].includes(season) || z > 17) return null;
+  const file = path.join(cacheDir(root, 'ai', 'seasonal', season, 'tiles', String(z)), `${x}_${y}.jpg`);
+  if (fs.existsSync(file) && fs.statSync(file).size > 0) {
+    return { buffer: fs.readFileSync(file), mime: 'image/jpeg', cached: true, aiSeason: season, simulated: true, origin: `ai-${season}` };
+  }
+  return null;
+}
+
 async function getHdTile(root, sourceId, z, x, y) {
   const source = HD_TILE_SOURCES[sourceId];
   if (!source) return null;
@@ -206,6 +222,13 @@ async function getHdTile(root, sourceId, z, x, y) {
     const n = 2 ** z;
     if (x < 0 || y < 0 || x >= n || y >= n) return null;
     if (sourceId === 'hypermap') return getMasterHdTile(root, z, x, y);
+    if (sourceId.startsWith('hypermap-')) {
+      const season = sourceId.slice('hypermap-'.length);
+      const ai = await getAiSeasonHdTile(root, season, z, x, y);
+      if (ai) return ai;
+      const real = await getMasterHdTile(root, z, x, y);
+      return real ? { ...real, simulatedFallback: true } : null;
+    }
     // 1) Dépôt privé distinct de tuiles fines multi-saisons (quadtree reconstruit dynamiquement).
     const season = source.localSeason || 'real';
     const repo = await getFusionTile(root, season, z, x, y);

@@ -100,6 +100,33 @@
         "aliasOf": "fusion",
         "attribution": "Mosaïque HyperMap Master — combinaison locale multi-sources (fusion + tuiles HD composites Esri/fusion/Google local) ; rehaussement paramétrable et 3D reconstituée",
         "note": "Source maître : bitmap fusionné harmonisé + tuiles HD composites (meilleure source disponible par tuile/zoom) + rehaussement (netteté, contraste, saturation) et modélisation 3D fine (bâtiments, végétation)."
+      },
+      {
+        "id": "hypermap-autumn",
+        "name": "HyperMap Automne (IA simulée)",
+        "zoom": 10,
+        "derived": true,
+        "aliasOf": "fusion",
+        "attribution": "Mosaïque HyperMap — variante saisonnière simulée par IA locale (SD-Turbo) sur orthomosaïque Esri locale ; repli source réelle hors zone",
+        "note": "Image synthétique simulée (ne représente pas une observation réelle de la saison) ; tuiles IA locales cache/ai/seasonal/ servies à z16–z17 sur la zone Montréal, repli HyperMap Master réel ailleurs ; aucune publication."
+      },
+      {
+        "id": "hypermap-winter",
+        "name": "HyperMap Hiver (IA simulée)",
+        "zoom": 10,
+        "derived": true,
+        "aliasOf": "fusion",
+        "attribution": "Mosaïque HyperMap — variante saisonnière simulée par IA locale (SD-Turbo) sur orthomosaïque Esri locale ; repli source réelle hors zone",
+        "note": "Image synthétique simulée (ne représente pas une observation réelle de la saison) ; tuiles IA locales cache/ai/seasonal/ servies à z16–z17 sur la zone Montréal, repli HyperMap Master réel ailleurs ; aucune publication."
+      },
+      {
+        "id": "hypermap-spring",
+        "name": "HyperMap Printemps (IA simulée)",
+        "zoom": 10,
+        "derived": true,
+        "aliasOf": "fusion",
+        "attribution": "Mosaïque HyperMap — variante saisonnière simulée par IA locale (SD-Turbo) sur orthomosaïque Esri locale ; repli source réelle hors zone",
+        "note": "Image synthétique simulée (ne représente pas une observation réelle de la saison) ; tuiles IA locales cache/ai/seasonal/ servies à z16–z17 sur la zone Montréal, repli HyperMap Master réel ailleurs ; aucune publication."
       }
     ]
   },

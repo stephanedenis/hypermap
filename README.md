@@ -161,6 +161,10 @@ Les libellés 2D (villes, montagnes, eau, bassins, rues) sont testés par ligne 
 
 Le bouton **🔖** ouvre le panneau **Signets & lieux enregistrés** : ajout de la vue actuelle, édition (nom, liste, note, adresse, coordonnées), suppression, repères ★ sur la carte et vol vers le lieu. Les lieux enregistrés d’un compte Google Maps s’importent via **Google Takeout** (`Saved Places.json`, KML ou CSV), s’éditent localement puis s’exportent en **KML** (Google My Maps), GeoJSON ou CSV — Google n’expose pas d’API publique pour éditer directement les listes du compte. Détails : [docs/BOOKMARKS.md](docs/BOOKMARKS.md).
 
+### Chaîne IA locale (segmentation, détection, saisonnalité simulée)
+
+Les modèles ouverts sont installés dans `.venv` : SegFormer b0 (segmentation ADE20k), Depth Anything V2 Small (profondeur relative), Grounding DINO tiny (détection zero-shot) et SD-Turbo fp16 (synthèse saisonnière img2img). `npm run ai:detect`, `npm run ai:refine3d` et `npm run ai:season` produisent localement masques/détections/boîtes, un modèle de végétation raffiné et des variantes saisonnières simulées (**HyperMap Automne/Hiver/Printemps (IA simulée)**, tuiles z16–z17 Montréal, repli réel ailleurs). Détails, sorties et limites : [docs/AI_LOCAL.md](docs/AI_LOCAL.md).
+
 ### Source HyperMap Master (paramétrable, multi-sources)
 
 La source d’imagerie **HyperMap Master** combine le bitmap fusionné harmonisé et des tuiles HD composites choisies par tuile/zoom (dépôt privé, cache Google local, Esri, repli z20 Esri agrandi), avec un rehaussement réglable dans le shader du terrain (profil Naturel/Ultra/Analytique/Personnalisé, netteté, contraste, saturation — groupe *Altimétrie*). S’y ajoute la **végétation 3D reconstituée** multi-sources (`npm run data:3d`, couche WebGL *Végétation 3D*, échelle et densité paramétrables). Spécification et limites : [docs/HYPERMAP_MASTER.md](docs/HYPERMAP_MASTER.md).
@@ -504,6 +508,8 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Donnée | Source | Traitement | Sortie |
 |---|---|---|---|
 | Relief | Terrain Tiles (Terrarium) z11, AWS Open Data / Mapzen — 6 784 tuiles | Mosaïque, rééchantillonnage bilinéaire, normales RG8, float16 | `data/dem/height.f16` (67 Mo), `normal.bin` (67 Mo), `meta.json` |
+| Détections/segmentation IA locale | SegFormer b0 ADE20k, Depth Anything V2 Small, Grounding DINO tiny | `scripts/ai/run_detection.py` (`npm run ai:detect`) + `refine_vegetation.py` | `cache/ai/detections/` + `data/3d-model/ai-detections.json` (locaux) |
+| Orthomosaïques saisonnières IA simulées | Orthomosaïque Esri locale + SD-Turbo fp16 (diffusion img2img) | `scripts/ai/seasonal_synthesis.py` (`npm run ai:season`) | `cache/ai/seasonal/<saison>/ortho.jpg` + tuiles z16–z17 (local) |
 | Végétation 3D reconstituée multi-sources | Orthomosaïque fusionnée, modèle de scène multi-années, MNT | `scripts/data/build_3d_model.py` (`npm run data:3d`) | `data/3d-model/vegetation.json` (instances d’arbres, local) |
 | Bâtiments 3D colorés | Empreintes/hauteurs OSM z14 + couleurs de toiture/façade de l’orthomosaïque fusionnée | `scripts/data/build_3d_buildings.mjs` + `sample_building_colors.py` (`npm run data:3d`) | `data/3d-model/buildings.json` (couleurs réelles, local) |
 | Plan d’approvisionnement images/détection | Cache HD, dépôt privé, STAC Sentinel-2/Sentinel-1, modèle de scène, modèles 3D | `scripts/data/plan_sources.py` (`npm run sources:plan`) | `cache/source-plan/plan.json`, `sentinel2-scenes.json`, `sentinel1-scenes.json`, `priority.json`, `history.jsonl` |
@@ -581,7 +587,7 @@ reproductible.
 npm test             # 53 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 66 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 67 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 

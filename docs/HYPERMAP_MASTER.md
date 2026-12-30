@@ -24,6 +24,13 @@ meilleur matériau disponible et en ajoutant une restitution 3D fine multi-sourc
 - **Contrôles** (groupe *Altimétrie*) : Profil HyperMap Master, Netteté, Contraste, Saturation — l'état est encodé
   dans le permalien comme les autres réglages non par défaut.
 
+### Variantes saisonnières IA simulées
+
+`hypermap-autumn`, `hypermap-winter`, `hypermap-spring` (maxZoom 17) servent les tuiles locales générées par
+`npm run ai:season` depuis l'orthomosaïque Esri locale avec SD-Turbo img2img (automne/hiver/printemps), avec repli
+HyperMap Master réel hors zone/zoom. Elles sont libellées « IA simulée » ; la géométrie n'est pas garantie et rien
+n'est publié. Détails : `docs/AI_LOCAL.md`.
+
 ### Provenance des tuiles
 
 `GET /api/hypermap/master/info` (`server/overlay-proxy.mjs`, `masterProvenance`) expose les origines utilisées pour

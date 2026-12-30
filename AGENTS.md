@@ -42,7 +42,7 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 66 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 67 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
@@ -51,6 +51,10 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm run sources:plan` | Audit de couverture HD + découverte STAC Sentinel-2/Sentinel-1 + cellules prioritaires + historique (`cache/source-plan/`) |
 | `npm run annotations:plan` | File d’annotation/détection d’objets à reconstruire (cellules prioritaires + revues 3D) → `cache/annotation-queue/queue.json` |
 | `npm run data:3d` | Reconstruit `data/3d-model/` : végétation 3D multi-sources + couleurs toiture/façade des bâtiments 3D |
+| `npm run ai:detect` | Segmentation SegFormer + profondeur Depth Anything V2 + détection Grounding DINO (GPU 1) → `cache/ai/detections/`, `data/3d-model/ai-detections.json` |
+| `npm run ai:refine3d` | Filtre la végétation 3D par masque IA/profondeur, confiance fusionnée → `data/3d-model/vegetation.json` |
+| `npm run ai:season` | Synthèse saisonnière SD-Turbo img2img (automne/hiver/printemps simulés) → `cache/ai/seasonal/` + tuiles z16–z17 |
+| `npm run ai:all` | Enchaîne `ai:detect`, `ai:refine3d`, `ai:season` |
 | `npm run season:model` | Construit le cache de modèle de scène multi-années `cache/season-model/` (20 canaux par cellule) pour la future reconstitution saisonnière IA |
 | `npm run data:lake-altitudes` | Enrichit `data/labels/toponyms.json` avec l’altitude `altM` des lacs (OSM `ele` ou MNT local) |
 | `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut rues z12, toponymie, rails, lignes électriques) |
@@ -76,7 +80,8 @@ src/
   layers/hd-imagery-layer.ts  tuiles natives HD Google (z20) / Esri (z19) / EOX (z14) / HyperMap Master (z20 composite) en mosaïque Web Mercator, overlay sous les couches DQ
   layers/detail-layer.ts   détail z12–z14 (rues, rails, sentiers, ruisseaux, eau earcut, bâtiments 3D, libellés) en GPU
   layers/networks-layer.ts rails régionaux + lignes électriques (transport + distribution cellulisée) drapés
-  layers/vegetation-layer.ts  arbres 3D instanciés (feuillus/conifères) reconstitués multi-sources, paramétrables
+  layers/vegetation-layer.ts  arbres 3D instanciés (feuillus/conifères) reconstitués multi-sources, raffinés par IA (SegFormer + profondeur)
+scripts/ai/              run_detection.py (SegFormer/Depth/Grounding DINO), refine_vegetation.py, seasonal_synthesis.py (SD-Turbo), requirements.txt
   overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, montagnes/collines, eau, bassins, rues)
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
   overlays/                OverlayManager + BuiltinOverlay (libellés + pastilles de signets)
@@ -98,7 +103,7 @@ server/env.mjs             chargement local de .env (ignoré, valeurs jamais jou
 scripts/cache.mjs          CLI cache:stats / cache:preload (Chrome headless) / cache:clear
 server/detail-proxy.mjs    tuiles OpenFreeMap z12–z14 → rues, rails, sentiers, ruisseaux, eau, bâtiments 3D, libellés (/api/detail)
 data/                      données de base locales, généré, ignoré par Git
-cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, overlays, detail, lots, search, gev, realty, season-model, source-plan, annotation-queue, bookmarks), ignoré par Git
+cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, overlays, detail, lots, search, gev, realty, season-model, source-plan, annotation-queue, bookmarks, ai), ignoré par Git
 ```
 
 ### Invariants et pièges à connaître
@@ -302,7 +307,16 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   avertissements). Les variantes `summer/autumn/winter/spring` du dépôt privé sont des placeholders techniques, pas
   une reconstitution IA ; aucune sortie IA ne doit être présentée comme réelle, pas de Google dans le dépôt privé ni
   dans un jeu d’entraînement redistribué. Matériel : 2 × RTX 5000 16 Go, 2 × Xeon 40 threads, 125 Go RAM, PyTorch
-  CUDA ; diffusers/transformers/onnx et modèles vision non installés (ne rien télécharger sans accord).
+  CUDA. Chaîne IA locale installée sans sudo dans `.venv` (diffusers 0.44, transformers 5.27, accelerate 1.16, onnxruntime,
+  opencv) avec modèles ouverts en cache HF : SegFormer b0 ADE20k, Depth Anything V2 Small, Grounding DINO tiny, SD-Turbo
+  fp16. `npm run ai:detect` → `cache/ai/detections/` (masque, profondeur, 97 boîtes DINO) + `data/3d-model/ai-detections.json` ;
+  `npm run ai:refine3d` → végétation raffinée (1 569 arbres conservés / 18 faux positifs écartés, confiance fusionnée) ;
+  `npm run ai:season` → variantes simulées automne/hiver/printemps (`cache/ai/seasonal/<saison>/ortho.jpg` + tuiles z16–z17)
+  servies par les sources `hypermap-autumn|winter|spring` (maxZoom 17, libellé « IA simulée », repli HyperMap Master réel
+  hors zone). Sources Esri locales pour la diffusion (pas Google) ; toutes les sorties IA restent locales, étiquetées
+  « simulée » et jamais publiées (ni dépôt public ni dépôt privé). Doc `docs/AI_LOCAL.md` ; ne pas présenter ces images
+  comme des observations réelles ; ne pas télécharger de nouveaux modèles sans accord (accord utilisateur donné pour cette
+  chaîne ; vérifier licences).
 - **Signets & lieux enregistrés Google Maps** : `server/bookmarks.mjs` expose `/api/bookmarks` (GET/POST/PUT/DELETE), `/api/bookmarks/lists`, `/api/bookmarks/import` (Saved Places JSON/GeoJSON, KML, CSV) et `/api/bookmarks/export?format=kml|geojson|csv` ; stockage local `cache/bookmarks/bookmarks.json` (ignoré par Git, cross-origin refusé). UI : bouton 🔖 `#btn-bookmarks`, panneau `#bookmarks-panel` (AppUI `loadBookmarks/renderBookmarksPanel/onBookmarksClick/onBookmarksSubmit/importBookmarkFile`), repères ★ dans `BuiltinOverlay.bookmarks` ; clic Aller = `camera.flyToLonLat` + restauration vue/exagération/source. Google n'expose pas d'API publique pour les listes « Enregistrés » d'un compte : l'accès se fait par import Google Takeout et export KML (Google My Maps)/GeoJSON/CSV ; ne pas prétendre à une synchronisation bidirectionnelle. Doc `docs/BOOKMARKS.md` ; tests `tests/unit/bookmarks.test.ts` + contrôle e2e « Signets ».
 - **Recherche intelligente** : `server/search-proxy.mjs` construit un index mémoire (toponymie complète + rues
   regroupées par nom) : normalisation accents/apostrophes/tirets, abréviations (`st`→saint, `boul`→boulevard, `mt`→mont),
@@ -387,6 +401,8 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 | File d’annotation/détection | Cellules prioritaires, modèle de scène, modèles 3D | `scripts/data/build_annotation_queue.py` (`npm run annotations:plan`) | `cache/annotation-queue/queue.json` |
 | Végétation 3D reconstituée | Orthomosaïque fusionnée, modèle de scène, MNT | `scripts/data/build_3d_model.py` (`npm run data:3d`) | `data/3d-model/vegetation.json` (instances d'arbres, local) |
 | Bâtiments 3D colorés | Empreintes/hauteurs OSM z14 + orthomosaïque fusionnée | `scripts/data/build_3d_buildings.mjs` + `sample_building_colors.py` (`npm run data:3d`) | `data/3d-model/buildings.json` (local) |
+| Détections/segmentation IA locale | SegFormer b0, Depth Anything V2 Small, Grounding DINO tiny | `scripts/ai/run_detection.py` (`npm run ai:detect`) + `refine_vegetation.py` | `cache/ai/detections/` + `data/3d-model/ai-detections.json` (locaux) |
+| Orthomosaïques saisonnières IA simulées | Orthomosaïque Esri locale + SD-Turbo fp16 | `scripts/ai/seasonal_synthesis.py` (`npm run ai:season`) | `cache/ai/seasonal/<saison>/ortho.jpg` + tuiles z16–z17 (local) |
 | Modèle de scène saisonnier multi-années | Mosaïques 2020/2025/GIBS/Esri/Google local, MNT, masque d'eau | `scripts/data/build_season_model.py` (`npm run season:model`) | `cache/season-model/season-model.npz` (20 canaux float16) + `index.json` |
 | Orthomosaïque fine locale | tuiles HD en cache | `fuse_imagery.py ortho [--publish]` | `data/ortho/*` + `cache/hd-tiles/fusion/<z>/` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
@@ -418,8 +434,8 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
   score ; signets (parse Saved Places GeoJSON/KML/CSV, URLs Google Maps, exports KML/GeoJSON/CSV) ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D, modules/groupes et interrupteurs maîtres ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 66 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 60 contrôles, occlusion terrain des libellés 2D à vue rasante, provenance HyperMap Master, signets/import Google Takeout/export KML, végétation 3D reconstituée, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques distribués par module avec interrupteurs maîtres module/groupe, réordonnancement/opacité, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 67 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 60 contrôles, occlusion terrain des libellés 2D à vue rasante, provenance HyperMap Master, signets/import Google Takeout/export KML, sources saisonnières IA simulées, végétation 3D reconstituée, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques distribués par module avec interrupteurs maîtres module/groupe, réordonnancement/opacité, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

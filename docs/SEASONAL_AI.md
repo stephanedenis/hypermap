@@ -61,6 +61,13 @@ Sources consultées :
 
 Approvisionnement continu (couverture HD, découverte STAC Sentinel-2 datée, priorités de détection, catalogue de sources) : voir `docs/SOURCE_STRATEGY.md` et `npm run sources:plan`.
 
+## Chaîne IA locale installée (mise à jour)
+
+La chaîne locale est **installée et opérationnelle** : voir `docs/AI_LOCAL.md` (pip sans sudo dans `.venv`, modèles
+ouverts en cache HF, commandes `ai:detect`/`ai:refine3d`/`ai:season`, sorties locales et limites). Les sources
+saisonnières `HyperMap Automne/Hiver/Printemps (IA simulée)` servent les tuiles SD-Turbo locales z16–z17 sur la zone
+Montréal avec repli réel ailleurs ; aucune sortie synthétique n'est publiée ni présentée comme réelle.
+
 ## 5. Matériel local vérifié (29 décembre 2026)
 
 | Ressource | État constaté |

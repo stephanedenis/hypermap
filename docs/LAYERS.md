@@ -84,7 +84,7 @@ Corrections apportées lors de cette revue :
   GRHQ → LiDAR (ne pas factoriser les fusions GLSL, voir AGENTS).
 - **Imagerie/HD** : les sources HD incluent désormais `fusion` et `fusion-summer/autumn/winter/spring` (dépôt privé,
   quadtree dynamique, repli Esri) ; documents et tests unitaires alignés.
-- **Compteurs** : 60 contrôles (11 groupes, 12 plugins), **53 tests unitaires**, **66 vérifications e2e**.
+- **Compteurs** : 60 contrôles (11 groupes, 12 plugins), **53 tests unitaires**, **67 vérifications e2e**.
 - **Toponymie** : `data/labels/toponyms.json` ≈ 11 Mo avec `altM` sur les lacs (table des données corrigée).
 
 ## 5. Vérification

@@ -45,7 +45,7 @@ const MAX_DIM = 6144;
 const EXT_TILES = 600;
 const EXT_DIM = 8192;
 const CONCURRENCY = 24;
-const DEFAULT_MAX_ZOOM: Record<string, number> = { google: 20, esri: 19, 's2cloudless-2025': 14, 's2cloudless-2020': 14, fusion: 19, 'fusion-summer': 19, 'fusion-autumn': 19, 'fusion-winter': 19, 'fusion-spring': 19, hypermap: 20 };
+const DEFAULT_MAX_ZOOM: Record<string, number> = { google: 20, esri: 19, 's2cloudless-2025': 14, 's2cloudless-2020': 14, fusion: 19, 'fusion-summer': 19, 'fusion-autumn': 19, 'fusion-winter': 19, 'fusion-spring': 19, hypermap: 20, 'hypermap-autumn': 17, 'hypermap-winter': 17, 'hypermap-spring': 17 };
 
 function mercY(lat: number): number {
   const r = (lat * Math.PI) / 180;

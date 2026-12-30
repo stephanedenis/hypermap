@@ -58,7 +58,7 @@ describe('Proxy des couches optionnelles Données Québec', () => {
   });
 
   it('construit les URL d’imagerie haute résolution (Esri export, WMS EOX)', () => {
-    expect(hdImageryPublic().sources).toEqual(['google', 'esri', 's2cloudless-2025', 's2cloudless-2020', 'fusion', 'fusion-summer', 'fusion-autumn', 'fusion-winter', 'fusion-spring', 'hypermap']);
+    expect(hdImageryPublic().sources).toEqual(['google', 'esri', 's2cloudless-2025', 's2cloudless-2020', 'fusion', 'fusion-summer', 'fusion-autumn', 'fusion-winter', 'fusion-spring', 'hypermap', 'hypermap-autumn', 'hypermap-winter', 'hypermap-spring']);
     expect(hdImageryPublic().maxDistanceKm).toBeGreaterThan(50);
     expect(Object.keys(HD_IMAGERY_SOURCES)).toHaveLength(3);
     const bbox = { west: -73.62, south: 45.49, east: -73.54, north: 45.53 };
@@ -82,6 +82,7 @@ describe('Proxy des couches optionnelles Données Québec', () => {
     expect(HD_TILE_SOURCES.esri.maxZoom).toBe(19);
     expect(HD_TILE_SOURCES.google.maxZoom).toBe(20);
     expect(HD_TILE_SOURCES.hypermap.maxZoom).toBe(20);
+    expect(HD_TILE_SOURCES['hypermap-autumn'].maxZoom).toBe(17);
     expect(buildHdTileUrl('google', 20, 309985, 375101)).toBe('https://mt1.google.com/vt/lyrs=s&x=309985&y=375101&z=20');
     expect(HD_TILE_SOURCES['s2cloudless-2025'].maxZoom).toBe(14);
     expect(hdImageryPublic().tileSources.esri.maxZoom).toBe(19);

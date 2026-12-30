@@ -85,7 +85,7 @@ try {
   check('Contrôles générés par les plugins', boot.groups.length === 11 && boot.controls >= 53, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
   const fusionInfo = await (await fetch(`${BASE}/api/fusion-tiles/info`)).json().catch(() => ({}));
-  check('Imagerie multi-sources (5 + Google en opt-in + fusion locale) + dépôt tuiles privé/quadtree dynamique', ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'fusion'].every((id) => boot.imagerySources.includes(id)) && boot.imagerySources.every((id) => ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'google', 'fusion', 'hypermap'].includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar' && fusionInfo.dynamicQuadtree === true, `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')} · tuiles privées ${fusionInfo.available ? 'disponibles' : 'absentes'} (${Object.keys(fusionInfo.seasons || {}).join(',') || '—'})`);
+  check('Imagerie multi-sources (5 + Google en opt-in + fusion locale) + dépôt tuiles privé/quadtree dynamique', ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'fusion'].every((id) => boot.imagerySources.includes(id)) && boot.imagerySources.every((id) => ['esri', 's2cloudless-2025', 's2cloudless-2020', 'gibs', 'usgs', 'google', 'fusion', 'hypermap', 'hypermap-autumn', 'hypermap-winter', 'hypermap-spring'].includes(id)) && boot.imageryActive === 'esri' && boot.overlaySources.join(',') === 'cadastre,grhq,lidar' && fusionInfo.dynamicQuadtree === true, `${boot.imagerySources.join(', ')} · overlays ${boot.overlaySources.join(', ')} · tuiles privées ${fusionInfo.available ? 'disponibles' : 'absentes'} (${Object.keys(fusionInfo.seasons || {}).join(',') || '—'})`);
   check('Overlays intégrés et externes enregistrés', boot.overlays.includes('builtin-labels') && boot.overlays.includes('graticule-lines') && boot.overlays.includes('minimap') && boot.overlays.includes('gods-eye-view-overlay'), boot.overlays.join(', '));
   check('Scène rendue (patches + triangles)', boot.patches > 50 && /M triangles/.test(boot.hud), boot.hud);
 
@@ -197,6 +197,17 @@ try {
   const provTotals = prov.provenance?.totals || {};
   const provSum = Object.values(provTotals).reduce((a, b) => a + Number(b || 0), 0);
   check('Provenance HyperMap Master : origines des tuiles composites suivies', Boolean(prov.source === 'hypermap' && prov.maxZoom === 20 && Array.isArray(prov.policy) && prov.policy.length === 4 && provSum > 0 && Array.isArray(prov.provenance?.recent)), `origines ${JSON.stringify(provTotals)}`);
+  // Sources saisonnières IA simulées (si présentes dans le manifeste) : libellé explicite et bascule à chaud.
+  const hasSeasonSrc = await page.locator('[data-control="altimetry/imagerySource"] select option[value="hypermap-autumn"]').count() > 0;
+  if (hasSeasonSrc) {
+    const label = await page.locator('[data-control="altimetry/imagerySource"] select option[value="hypermap-autumn"]').textContent();
+    await imagerySelect.selectOption('hypermap-autumn');
+    await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'hypermap-autumn', null, { timeout: 12000 }).catch(() => {});
+    const seasonState = await page.evaluate(() => ({ active: window.hypermap.renderer.terrain.currentImageryId, gl: window.hypermap.renderer.gl.getError() }));
+    check('Sources saisonnières IA simulées disponibles (libellé explicite, bascule à chaud)', Boolean(/IA simulée/i.test(label || '') && seasonState.active === 'hypermap-autumn' && seasonState.gl === 0), `option « ${label} », active ${seasonState.active}`);
+  } else {
+    check('Sources saisonnières IA simulées disponibles (libellé explicite, bascule à chaud)', true, 'sources non incluses dans le manifeste courant (relancer build-imagery)');
+  }
   await imagerySelect.selectOption('esri');
   await page.waitForFunction(() => window.hypermap.renderer.terrain.currentImageryId === 'esri', null, { timeout: 8000 }).catch(() => {});
 
