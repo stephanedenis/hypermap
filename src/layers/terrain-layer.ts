@@ -2,6 +2,7 @@ import { createProgram, createTexture2DFromData, createTexture2DFromImage, getUn
 import { sphereInFrustum, type Vec3 } from '../core/math';
 import type { CameraPose } from '../core/camera';
 import type { AppState, Manifest } from '../types';
+import { effectiveLayerOpacity } from '../core/layers';
 import type { OverlayBinding } from './overlay-layer';
 
 const GRID = 48;
@@ -489,7 +490,7 @@ export class TerrainLayer {
       gl.uniform4f(u.uHdRect, hd.rect[0], hd.rect[1], hd.rect[2], hd.rect[3]);
       gl.uniform2f(u.uHdMerc, hd.mercSouth, hd.mercNorth);
       gl.uniform2f(u.uHdTexel, hd.texelX ?? 0, hd.texelY ?? 0);
-      gl.uniform1f(u.uHdAlpha, Math.max(0, Math.min(1, Number((state as { hdOpacity?: number }).hdOpacity ?? 1))));
+      gl.uniform1f(u.uHdAlpha, effectiveLayerOpacity(state, 'hd'));
     } else {
       gl.uniform4f(u.uHdRect, 0, 0, 1, 1);
       gl.uniform2f(u.uHdMerc, 0, 1);

@@ -92,14 +92,20 @@ try {
   // Calques & transparence : configuration par défaut, réordonnancement dans le même stade et opacité par calque.
   const layerInit = await page.evaluate(() => ({
     order: window.hypermap.store.get('layerOrder'),
-    rows: document.querySelectorAll('#layer-list .layer-row').length,
-    fixed: document.querySelectorAll('#layer-list .layer-row.fixed').length,
-    reorderable: document.querySelectorAll('#layer-list .layer-row[draggable="true"]').length,
+    rows: document.querySelectorAll('.layer-row').length,
+    fixed: document.querySelectorAll('.layer-row.fixed').length,
+    reorderable: document.querySelectorAll('.layer-row[draggable="true"]').length,
+    distributedRows: document.querySelectorAll('.ctrl-group[data-layer-module] .module-layers .layer-row').length,
+    moduleSwitches: [...document.querySelectorAll('[data-module-master]')].map((i) => i.dataset.moduleMaster),
+    groupSwitches: [...document.querySelectorAll('[data-group-master]')].map((i) => i.dataset.groupMaster),
+    moduleGroups: [...document.querySelectorAll('.module-group')].map((g) => g.dataset.layerGroup),
+    oldPanel: Boolean(document.getElementById('layer-panel')),
     detailOpacity: window.hypermap.store.get('detailOpacity'),
     defaultOrder: 'basins,vectors,detail,vegetation,networks,boundaries,graticule,labels,godseye,realty,minimap',
   }));
   const defaultOrder = layerInit.defaultOrder;
-  let layerPanelOk = layerInit.rows === 15 && layerInit.fixed === 4 && layerInit.reorderable === 11 && layerInit.order === defaultOrder && layerInit.detailOpacity === 1;
+  const expectedModules = ['altimetry', 'quebec-data', 'hydrography', 'roads', 'networks', 'places', 'graticule', 'minimap', 'gods-eye-view', 'realtyapi'];
+  let layerPanelOk = layerInit.rows === 15 && layerInit.fixed === 4 && layerInit.reorderable === 11 && layerInit.distributedRows === 15 && JSON.stringify(layerInit.moduleSwitches) === JSON.stringify(expectedModules) && JSON.stringify(layerInit.groupSwitches) === JSON.stringify(['socle', 'scene', 'habillage']) && JSON.stringify(layerInit.moduleGroups) === JSON.stringify(['socle', 'scene', 'habillage']) && layerInit.oldPanel === false && layerInit.order === defaultOrder && layerInit.detailOpacity === 1;
   let layerDetail = `ordre=${layerInit.order}`;
   if (layerPanelOk) {
     await page.locator('[data-layer="networks"] .layer-move[data-move="1"]').click();
@@ -118,6 +124,19 @@ try {
     layerDetail = `défaut=${defaultOrder} ; réseaux↑=${upOrder.includes('boundaries,networks')} ; opacité=${op.text} ; reset=${reset.order === defaultOrder && reset.detailOpacity === 1}`;
   }
   check('Calques & transparence : ordre par défaut, réordonnancement et opacité', layerPanelOk, layerDetail);
+
+  // Interrupteurs maîtres : par module et par groupe, sans effacer les opacités individuelles.
+  const toggleMaster = (sel) => page.evaluate((s) => { const i = document.querySelector(s); i.checked = !i.checked; i.dispatchEvent(new Event('change', { bubbles: true })); }, sel);
+  await toggleMaster('[data-module-master="hydrography"]');
+  await page.waitForTimeout(220);
+  const masterModOff = await page.evaluate(() => { const hm = window.hypermap; return { mutedModules: hm.store.get('mutedModules'), mutedGroups: hm.store.get('mutedGroups'), basinsOpacity: hm.store.get('basinsOpacity'), moduleMuted: document.querySelector('[data-layer-module="hydrography"]').classList.contains('muted'), switchChecked: document.querySelector('[data-module-master="hydrography"]').checked, gl: hm.renderer.gl.getError() }; });
+  await toggleMaster('[data-group-master="scene"]');
+  await page.waitForTimeout(220);
+  const masterGroupOff = await page.evaluate(() => { const hm = window.hypermap; return { mutedGroups: hm.store.get('mutedGroups'), groupMuted: document.querySelector('[data-layer-group="scene"]').classList.contains('muted'), networksMuted: document.querySelector('[data-layer-module="networks"]').classList.contains('muted'), sceneSwitch: document.querySelector('[data-group-master="scene"]').checked, gl: hm.renderer.gl.getError() }; });
+  await page.locator('#layer-reset').click();
+  await page.waitForTimeout(240);
+  const masterReset = await page.evaluate(() => ({ mutedModules: window.hypermap.store.get('mutedModules'), mutedGroups: window.hypermap.store.get('mutedGroups'), hydroChecked: document.querySelector('[data-module-master="hydrography"]').checked, sceneChecked: document.querySelector('[data-group-master="scene"]').checked, gl: window.hypermap.renderer.gl.getError() }));
+  check('Interrupteurs maîtres par module et par groupe (calques distribués)', Boolean(masterModOff.mutedModules === 'hydrography' && masterModOff.mutedGroups === '' && masterModOff.basinsOpacity === 1 && masterModOff.moduleMuted && masterModOff.switchChecked === false && masterModOff.gl === 0 && masterGroupOff.mutedGroups === 'scene' && masterGroupOff.groupMuted && masterGroupOff.networksMuted && masterGroupOff.sceneSwitch === false && masterGroupOff.gl === 0 && masterReset.mutedModules === '' && masterReset.mutedGroups === '' && masterReset.hydroChecked && masterReset.sceneChecked && masterReset.gl === 0), `module=${masterModOff.mutedModules} (opacité conservée ${masterModOff.basinsOpacity}) ; groupe=${masterGroupOff.mutedGroups} ; reset=${masterReset.mutedModules || '—'}/${masterReset.mutedGroups || '—'}`);
 
   // Changement de source d'imagerie à chaud (contrôle select du plugin Altimétrie).
   // Les noms de lacs et rivières peuvent être désactivés séparément.

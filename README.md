@@ -163,10 +163,7 @@ La source d’imagerie **HyperMap Master** combine le bitmap fusionné harmonis�
 
 ### Calques, ordre de superposition et transparence
 
-Le menu gauche contient un panneau **Calques & transparence** : fond (shader terrain, ordre fixe), calques
-WebGL réordonnables et habillage 2D réordonnable, affichés **haut → bas**. Chaque calque a une poignée de
-glisser-déposer, des boutons **↑/↓** (même stade), un curseur d’**opacité** et une valeur en % ; **Réinitialiser**
-restaure l’ordre et les opacités par défaut. Spécification complète et configuration par défaut :
+Les calques sont **distribués dans chaque module** : chaque plugin porte ses propres calques (opacité, ordre ↑/↓ ou glisser-déposer intra-stade) et un **interrupteur maître**, et chaque groupe de modules (*Socle — imagerie, relief & données*, *Scène 3D*, *Habillage — repères, capteurs & outils*) possède son propre interrupteur maître. Couper un module/groupe masque ses calques sans effacer les opacités choisies ; **Réinitialiser** restaure ordre, opacités et interrupteurs. Spécification complète et configuration par défaut :
 [docs/LAYERS.md](docs/LAYERS.md).
 
 ### Saisonnalité : reconstitution IA (pas un filtre)
@@ -576,10 +573,10 @@ reproductible.
 ## Tests et qualité
 
 ```bash
-npm test             # 49 tests unitaires Vitest
+npm test             # 50 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 63 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 64 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 

@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   LAYERS, DEFAULT_LAYER_ORDER, TERRAIN_LAYERS, WEBGL_LAYERS, OVERLAY_LAYERS,
   parseLayerOrder, layersOfStage, moveLayerInStage, moveLayerRelative,
-  overlayIdToLayerId, layerOpacity,
+  overlayIdToLayerId, layerOpacity, LAYER_GROUPS, LAYER_MODULES, LAYER_BY_MODULE, moduleHasLayers,
+  parseMuteList, isModuleMuted, isGroupMuted, setMutedInList, effectiveLayerOpacity, moduleGroup,
 } from '../../src/core/layers';
 import { DEFAULT_STATE } from '../../src/types';
 
@@ -32,6 +33,30 @@ describe('registre des calques', () => {
     const drag = moveLayerRelative(base, 'basins', 'networks', true)!;
     expect(layersOfStage(parseLayerOrder(drag), 'webgl')).toEqual(['vectors', 'detail', 'vegetation', 'networks', 'basins', 'boundaries']);
     expect(moveLayerRelative(base, 'basins', 'minimap', true)).toBeNull();
+  });
+
+  it('distribue chaque calque dans un module et un groupe avec interrupteurs maîtres', () => {
+    expect(LAYERS.every((l) => LAYER_BY_MODULE[l.moduleId]?.includes(l))).toBe(true);
+    expect(new Set(LAYERS.map((l) => l.moduleId)).size).toBe(10);
+    expect(LAYER_GROUPS.map((g) => g.id)).toEqual(['socle', 'scene', 'habillage']);
+    expect(LAYER_MODULES.every((m) => LAYER_GROUPS.some((g) => g.id === m.group))).toBe(true);
+    expect(moduleHasLayers('altimetry')).toBe(true);
+    expect(moduleHasLayers('quebec-data')).toBe(true);
+    expect(moduleHasLayers('sunlight')).toBe(false);
+    expect(moduleGroup('hydrography')).toBe('scene');
+    expect(moduleGroup('cadastre')).toBe('socle');
+    expect(moduleGroup('minimap')).toBe('habillage');
+    expect(parseMuteList('a, b,,a')).toEqual(['a', 'b']);
+    expect(isModuleMuted({ mutedModules: 'hydrography' }, 'hydrography')).toBe(true);
+    expect(isGroupMuted({ mutedGroups: 'scene' }, 'scene')).toBe(true);
+    expect(setMutedInList('a,b', 'c', true)).toBe('a,b,c');
+    expect(setMutedInList('a,b', 'a', false)).toBe('b');
+    expect(effectiveLayerOpacity({ detailOpacity: 0.5 }, 'detail')).toBe(0.5);
+    expect(effectiveLayerOpacity({ detailOpacity: 0.5, mutedModules: 'networks' }, 'detail')).toBe(0);
+    expect(effectiveLayerOpacity({ detailOpacity: 0.5, mutedGroups: 'scene' }, 'detail')).toBe(0);
+    expect(effectiveLayerOpacity({ cadastreOpacity: 0.7, mutedModules: 'quebec-data' }, 'cadastre')).toBe(0);
+    expect(DEFAULT_STATE.mutedModules).toBe('');
+    expect(DEFAULT_STATE.mutedGroups).toBe('');
   });
 
   it('associe les overlays 2D, lit les opacités bornées et reste compatible avec les valeurs invalides', () => {

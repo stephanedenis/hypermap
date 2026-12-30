@@ -380,3 +380,20 @@ kbd { display: inline-block; background: rgba(255, 255, 255, 0.09); border: 1px 
 .layer-opacity-value { width: 34px; text-align: right; font-size: 10px; color: #ffc27a; font-weight: 700; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
 .layer-row.dragging { opacity: .45; }
 .layer-row.drop-target { outline: 1px dashed rgba(125,226,255,.7); outline-offset: 2px; border-radius: 6px; }
+
+/* ---------------- Calques distribués par module & interrupteurs maîtres ---------------- */
+.layer-toolbar { padding: 10px 12px 8px; }
+.module-group { display: flex; flex-direction: column; gap: 7px; }
+.module-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 3px 0; }
+.module-group-title { font-size: 9.4px; text-transform: uppercase; letter-spacing: .11em; color: #9fb6c8; font-weight: 780; }
+.module-group-body { display: flex; flex-direction: column; gap: 9px; }
+.module-head-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.master-switch { display: inline-flex; align-items: center; cursor: pointer; position: relative; }
+.master-switch .switch { width: 30px; height: 17px; }
+.master-switch .switch::after { top: 2px; left: 2px; width: 11px; height: 11px; }
+.master-switch .switch-input:checked + .switch::after { transform: translateX(13px); }
+.module-layers { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,.07); transition: opacity .15s; }
+.module-layers-head { font-size: 8.8px; text-transform: uppercase; letter-spacing: .085em; color: #8fa8bc; font-weight: 760; margin: 1px 0 2px; }
+.module-layer-stage { font-size: 8.2px; text-transform: uppercase; letter-spacing: .06em; color: rgba(160,182,200,.78); margin: 5px 0 1px; }
+.ctrl-group.muted > :not(.group-head), .module-group.muted > .module-group-body { opacity: .42; filter: saturate(.55); }
+.ctrl-group.muted .group-title { color: #8fa3b5; }

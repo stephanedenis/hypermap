@@ -5,7 +5,7 @@ import type { AppState, CameraPreset, Manifest, ProbeInfo } from '../types';
 import type { ControlButton, RegisteredControl } from '../plugin-api';
 import { formatNumberFr } from '../core/math';
 import { exagFromSlider, sliderFromExag } from '../core/exag-scale';
-import { DEFAULT_LAYER_ORDER, LAYERS, TERRAIN_LAYERS, WEBGL_LAYERS, OVERLAY_LAYERS, layerStageLabel, layersOfStage, moveLayerInStage, moveLayerRelative, parseLayerOrder, type LayerSpec, type LayerStage } from '../core/layers';
+import { DEFAULT_LAYER_ORDER, LAYERS, LAYER_GROUPS, LAYER_MODULES, LAYER_BY_MODULE, MODULE_GROUP_BY_ID, layersOfStage, moveLayerInStage, moveLayerRelative, parseLayerOrder, moduleHasLayers, moduleGroup, isModuleMuted, isGroupMuted, setMutedInList, type LayerSpec } from '../core/layers';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -47,10 +47,9 @@ export class AppUI {
     this.renderStaticInfo();
     this.renderPresets();
     this.renderControls();
-    this.renderLayerPanel();
     this.renderPluginStatus();
     this.unsubStore = this.store.subscribe(() => this.onStateChange());
-    this.unsubRegistry = this.host.onChange(() => { this.renderPresets(); this.renderControls(); this.renderLayerPanel(); this.renderPluginStatus(); });
+    this.unsubRegistry = this.host.onChange(() => { this.renderPresets(); this.renderControls(); this.renderPluginStatus(); });
     this.onStateChange();
     this.updateMapControls();
   }
@@ -182,71 +181,134 @@ export class AppUI {
     for (const el of document.querySelectorAll<HTMLElement>('.preset-btn')) el.classList.toggle('active', el.dataset.preset === id);
   }
 
-  // ---------------------------------------------------------------- Contrôles des plugins
+  // ---------------------------------------------------------------- Contrôles des plugins + calques distribués
+  private runUpdaters(): void { for (const u of this.controlUpdaters) { try { u(); } catch (err) { console.warn('[UI] mise à jour contrôle:', err); } } }
+
+  private resetLayerConfiguration(): void {
+    const updates: Record<string, unknown> = { layerOrder: DEFAULT_LAYER_ORDER, mutedModules: '', mutedGroups: '' };
+    for (const l of LAYERS) updates[l.opacityKey] = l.defaultOpacity;
+    this.store.update(updates as Partial<AppState>);
+    this.toast('Calques, opacités et interrupteurs maîtres réinitialisés');
+  }
+
   private renderControls(): void {
     const container = $('plugin-controls');
     container.innerHTML = '';
     this.controlUpdaters = [];
-    // Ordre des groupes : ordre d'enregistrement des plugins.
-    const seen = new Set<string>();
-    const groups: Array<{ pluginId: string; title: string; external: boolean; controls: RegisteredControl[] }> = [];
-    for (const info of this.host.infos) {
-      if (seen.has(info.id) || info.status !== 'loaded') continue;
-      seen.add(info.id);
-      const controls = this.host.controls.filter((c) => c.pluginId === info.id).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
-      if (controls.length) groups.push({ pluginId: info.id, title: info.name, external: info.origin === 'external', controls });
-    }
-    for (const group of groups) {
-      const section = document.createElement('section');
-      section.className = 'ctrl-group';
-      section.dataset.plugin = group.pluginId;
-      const head = document.createElement('div');
-      head.className = 'group-head';
-      head.innerHTML = `<span class="group-title">${escapeHtml(group.title)}</span>${group.external ? '<span class="ext-badge">plugin externe</span>' : ''}`;
-      section.appendChild(head);
-      for (const control of group.controls) section.appendChild(this.buildControl(control));
-      container.appendChild(section);
-    }
-    this.runUpdaters();
-  }
-
-  private runUpdaters(): void { for (const u of this.controlUpdaters) { try { u(); } catch (err) { console.warn('[UI] mise à jour contrôle:', err); } } }
-
-  // ---------------------------------------------------------------- Calques & transparence (menu gauche)
-  private resetLayerConfiguration(): void {
-    const updates: Record<string, unknown> = { layerOrder: DEFAULT_LAYER_ORDER };
-    for (const l of LAYERS) updates[l.opacityKey] = l.defaultOpacity;
-    this.store.update(updates as Partial<AppState>);
-    this.toast('Calques et opacités réinitialisés');
-  }
-
-  private renderLayerPanel(): void {
-    const list = document.getElementById('layer-list');
-    if (!list) return;
+    this.layerRows = [];
     const order = parseLayerOrder(String(this.store.get('layerOrder') ?? DEFAULT_LAYER_ORDER));
     const overlayIds = this.renderer.overlay.ids();
     this.renderedLayerOrder = order.join(',');
     this.renderedOverlaySig = overlayIds.join(',');
-    this.layerRows = [];
-    list.innerHTML = '';
-    const addSection = (title: string, specs: LayerSpec[], reorderable: boolean, stage: LayerStage) => {
-      if (!specs.length) return;
-      const section = document.createElement('div');
-      section.className = 'layer-section';
-      section.dataset.stage = stage;
-      const head = document.createElement('div');
-      head.className = 'layer-section-head';
-      head.textContent = title;
-      section.appendChild(head);
-      // L'état layerOrder est stocké de bas en haut ; l'interface affiche le haut de la pile en premier.
-      const ordered = reorderable ? [...specs].reverse() : specs;
-      for (const spec of ordered) section.appendChild(this.buildLayerRow(spec, order, reorderable, overlayIds));
-      list.appendChild(section);
-    };
-    addSection(layerStageLabel('terrain'), TERRAIN_LAYERS, false, 'terrain');
-    addSection(layerStageLabel('webgl'), layersOfStage(order, 'webgl').map((id) => LAYERS.find((l) => l.id === id)!).filter(Boolean), true, 'webgl');
-    addSection(layerStageLabel('overlay2d'), layersOfStage(order, 'overlay2d').map((id) => LAYERS.find((l) => l.id === id)!).filter(Boolean), true, 'overlay2d');
+    const loaded = this.host.infos.filter((info) => info.status === 'loaded');
+    const byId = new Map(loaded.map((info) => [info.id, info]));
+    const controlsOf = (pluginId: string) => this.host.controls.filter((c) => c.pluginId === pluginId).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+    const knownIds = new Set(LAYER_MODULES.map((m) => m.id));
+    // Modules du registre + éventuels plugins externes non listés (rattachés à « habillage »).
+    const moduleDefs: Array<{ id: string; group: string; fallback: boolean }> = LAYER_MODULES.map((m) => ({ id: m.id, group: m.group, fallback: false }));
+    for (const info of loaded) if (!knownIds.has(info.id)) moduleDefs.push({ id: info.id, group: 'habillage', fallback: true });
+
+    for (const groupSpec of LAYER_GROUPS) {
+      const groupModules = moduleDefs.filter((m) => m.group === groupSpec.id && byId.has(m.id) && (controlsOf(m.id).length > 0 || moduleHasLayers(m.id)));
+      if (!groupModules.length) continue;
+      const groupEl = document.createElement('section');
+      groupEl.className = 'module-group';
+      groupEl.dataset.layerGroup = groupSpec.id;
+      groupEl.title = groupSpec.hint;
+      const groupHead = document.createElement('div');
+      groupHead.className = 'module-group-head';
+      const gTitle = document.createElement('span');
+      gTitle.className = 'module-group-title';
+      gTitle.textContent = groupSpec.label;
+      groupHead.appendChild(gTitle);
+      const groupHasLayers = groupModules.some((m) => moduleHasLayers(m.id));
+      if (groupHasLayers) groupHead.appendChild(this.buildMasterSwitch('group', groupSpec.id, `Interrupteur maître du groupe « ${groupSpec.label} » : coupe tous les calques du groupe`));
+      groupEl.appendChild(groupHead);
+      const groupBody = document.createElement('div');
+      groupBody.className = 'module-group-body';
+
+      for (const mod of groupModules) {
+        const info = byId.get(mod.id)!;
+        const controls = controlsOf(mod.id);
+        const layers = LAYER_BY_MODULE[mod.id] ?? [];
+        const section = document.createElement('section');
+        section.className = 'ctrl-group';
+        section.dataset.plugin = mod.id;
+        section.dataset.layerModule = mod.id;
+        const head = document.createElement('div');
+        head.className = 'group-head';
+        const title = document.createElement('span');
+        title.className = 'group-title';
+        title.textContent = info.name;
+        head.appendChild(title);
+        const tools = document.createElement('span');
+        tools.className = 'module-head-tools';
+        if (info.origin === 'external') {
+          const badge = document.createElement('span');
+          badge.className = 'ext-badge';
+          badge.textContent = 'plugin externe';
+          tools.appendChild(badge);
+        }
+        if (layers.length) tools.appendChild(this.buildMasterSwitch('module', mod.id, `Interrupteur maître du module « ${info.name} » : coupe tous ses calques sans effacer leurs opacités`));
+        head.appendChild(tools);
+        section.appendChild(head);
+        for (const control of controls) section.appendChild(this.buildControl(control));
+
+        if (layers.length) {
+          const box = document.createElement('div');
+          box.className = 'module-layers';
+          const lhead = document.createElement('div');
+          lhead.className = 'module-layers-head';
+          lhead.textContent = 'Calques & transparence';
+          box.appendChild(lhead);
+          let added = false;
+          for (const stage of ['terrain', 'webgl', 'overlay2d'] as const) {
+            let specs: LayerSpec[];
+            let reorderable = false;
+            if (stage === 'terrain') {
+              specs = layers.filter((l) => l.stage === 'terrain');
+            } else {
+              reorderable = true;
+              specs = layersOfStage(order, stage).map((id) => layers.find((l) => l.id === id)).filter((l): l is LayerSpec => Boolean(l)).reverse();
+            }
+            if (!specs.length) continue;
+            const stageHead = document.createElement('div');
+            stageHead.className = 'module-layer-stage';
+            stageHead.textContent = stage === 'terrain' ? 'Fond (shader terrain — ordre fixe)' : stage === 'webgl' ? 'Scène 3D (haut → bas)' : 'Habillage 2D (haut → bas)';
+            box.appendChild(stageHead);
+            for (const spec of specs) { box.appendChild(this.buildLayerRow(spec, order, reorderable, overlayIds)); added = true; }
+          }
+          if (added) section.appendChild(box);
+        }
+        groupBody.appendChild(section);
+      }
+      groupEl.appendChild(groupBody);
+      container.appendChild(groupEl);
+    }
+    this.runUpdaters();
     this.syncLayerPanel();
+  }
+
+  /** Interrupteur maître (module ou groupe) : coupe/restaure tous les calques associés. */
+  private buildMasterSwitch(kind: 'module' | 'group', id: string, title: string): HTMLElement {
+    const label = document.createElement('label');
+    label.className = `master-switch ${kind}-master`;
+    label.title = title;
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'switch-input';
+    input.setAttribute(`data-${kind}-master`, id);
+    input.setAttribute('aria-label', title);
+    label.appendChild(input);
+    const sw = document.createElement('span');
+    sw.className = 'switch';
+    label.appendChild(sw);
+    input.addEventListener('change', () => {
+      const key = kind === 'module' ? 'mutedModules' : 'mutedGroups';
+      const next = setMutedInList(this.store.get(key), id, !input.checked);
+      this.store.set(key, next);
+    });
+    return label;
   }
 
   private buildLayerRow(spec: LayerSpec, order: string[], reorderable: boolean, overlayIds: string[]): HTMLElement {
@@ -354,12 +416,31 @@ export class AppUI {
   private syncLayerPanel(): void {
     const order = parseLayerOrder(String(this.store.get('layerOrder') ?? DEFAULT_LAYER_ORDER)).join(',');
     const overlaySig = this.renderer.overlay.ids().join(',');
-    if (order !== this.renderedLayerOrder || overlaySig !== this.renderedOverlaySig) { this.renderLayerPanel(); return; }
+    if (order !== this.renderedLayerOrder || overlaySig !== this.renderedOverlaySig) { this.renderControls(); return; }
     for (const row of this.layerRows) {
       const raw = Number(this.store.get(row.spec.opacityKey));
       const v = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : row.spec.defaultOpacity;
       if (document.activeElement !== row.input || Math.abs(Number(row.input.value) - v) > 1e-9) row.input.value = String(v);
       row.out.textContent = `${Math.round(v * 100)} %`;
+    }
+    const state = this.store.all();
+    for (const input of document.querySelectorAll<HTMLInputElement>('[data-module-master]')) {
+      const id = input.dataset.moduleMaster || '';
+      input.checked = !isModuleMuted(state, id);
+      const section = input.closest<HTMLElement>('.ctrl-group');
+      const muted = isModuleMuted(state, id) || isGroupMuted(state, moduleGroup(id));
+      section?.classList.toggle('muted', muted);
+    }
+    for (const input of document.querySelectorAll<HTMLInputElement>('[data-group-master]')) {
+      const id = input.dataset.groupMaster || '';
+      input.checked = !isGroupMuted(state, id);
+      const group = input.closest<HTMLElement>('.module-group');
+      group?.classList.toggle('muted', isGroupMuted(state, id));
+      for (const mod of document.querySelectorAll<HTMLElement>(`[data-layer-module]`)) {
+        const mid = mod.dataset.layerModule || '';
+        if (moduleGroup(mid) !== id) continue;
+        mod.classList.toggle('muted', isGroupMuted(state, id) || isModuleMuted(state, mid));
+      }
     }
   }
 

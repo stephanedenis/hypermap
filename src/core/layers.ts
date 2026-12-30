@@ -23,29 +23,68 @@ export interface LayerSpec {
   fixed?: boolean;
   /** Overlay 2D associé (pour le stade overlay2d). */
   overlayId?: string;
+  /** Module propriétaire (plugin) : la section calques/transparence est rendue dans ce module. */
+  moduleId: string;
 }
+
+
+export type LayerGroupId = 'socle' | 'scene' | 'habillage';
+
+export interface LayerGroupSpec {
+  id: LayerGroupId;
+  label: string;
+  hint: string;
+}
+
+/** Groupes de modules : chaque groupe possède un interrupteur maître qui coupe tous ses calques. */
+export const LAYER_GROUPS: readonly LayerGroupSpec[] = [
+  { id: 'socle', label: 'Socle — imagerie, relief & données', hint: 'Imagerie/altimétrie et couches Données Québec (shader du terrain)' },
+  { id: 'scene', label: 'Scène 3D — eau, voirie, réseaux & objets', hint: 'Passes WebGL réordonnables et paramètres 3D' },
+  { id: 'habillage', label: 'Habillage — repères, capteurs & outils', hint: 'Overlays 2D, plugins et outils de navigation' },
+];
+
+export interface LayerModuleSpec {
+  id: string;
+  group: LayerGroupId;
+}
+
+/** Modules propriétaires des calques (les plugins non listés sans calque restent dans « habillage »). */
+export const LAYER_MODULES: readonly LayerModuleSpec[] = [
+  { id: 'altimetry', group: 'socle' },
+  { id: 'quebec-data', group: 'socle' },
+  { id: 'hydrography', group: 'scene' },
+  { id: 'roads', group: 'scene' },
+  { id: 'networks', group: 'scene' },
+  { id: 'places', group: 'habillage' },
+  { id: 'graticule', group: 'habillage' },
+  { id: 'minimap', group: 'habillage' },
+  { id: 'gods-eye-view', group: 'habillage' },
+  { id: 'realtyapi', group: 'habillage' },
+  { id: 'sunlight', group: 'habillage' },
+  { id: 'navigation', group: 'habillage' },
+];
 
 export const LAYERS: readonly LayerSpec[] = [
   // --- Stade terrain : ordre fixe dans le fragmenteur (base → bassins → relief → courbes → eau → HD → saison → Québec → brume).
-  { id: 'hd', label: 'Imagerie haute résolution', hint: 'Mosaïque HD drapée dans le shader du terrain, sous les couches 3D et l’habillage 2D (ordre fixe)', stage: 'terrain', opacityKey: 'hdOpacity', defaultOpacity: 1, fixed: true },
-  { id: 'cadastre', label: 'Cadastre (lots)', hint: 'Limites de lots drapées dans le shader du terrain (ordre fixe ; réglage détaillé aussi dans Données Québec)', stage: 'terrain', opacityKey: 'cadastreOpacity', defaultOpacity: 0.7, fixed: true },
-  { id: 'grhq', label: 'GRHQ — hydrographie', hint: 'Hydrographie détaillée drapée dans le shader du terrain (ordre fixe)', stage: 'terrain', opacityKey: 'grhqOpacity', defaultOpacity: 0.82, fixed: true },
-  { id: 'lidar', label: 'Lits d’écoulement LiDAR', hint: 'Lits LiDAR drapés dans le shader du terrain (ordre fixe)', stage: 'terrain', opacityKey: 'lidarOpacity', defaultOpacity: 0.9, fixed: true },
+  { id: 'hd', label: 'Imagerie haute résolution', hint: 'Mosaïque HD drapée dans le shader du terrain, sous les couches 3D et l’habillage 2D (ordre fixe)', stage: 'terrain', opacityKey: 'hdOpacity', defaultOpacity: 1, fixed: true, moduleId: 'altimetry' },
+  { id: 'cadastre', label: 'Cadastre (lots)', hint: 'Limites de lots drapées dans le shader du terrain (ordre fixe ; réglage détaillé aussi dans Données Québec)', stage: 'terrain', opacityKey: 'cadastreOpacity', defaultOpacity: 0.7, fixed: true, moduleId: 'quebec-data' },
+  { id: 'grhq', label: 'GRHQ — hydrographie', hint: 'Hydrographie détaillée drapée dans le shader du terrain (ordre fixe)', stage: 'terrain', opacityKey: 'grhqOpacity', defaultOpacity: 0.82, fixed: true, moduleId: 'quebec-data' },
+  { id: 'lidar', label: 'Lits d’écoulement LiDAR', hint: 'Lits LiDAR drapés dans le shader du terrain (ordre fixe)', stage: 'terrain', opacityKey: 'lidarOpacity', defaultOpacity: 0.9, fixed: true, moduleId: 'quebec-data' },
 
   // --- Stade WebGL : passes indépendantes, ordre par défaut = ordre historique du moteur.
-  { id: 'basins', label: 'Contours des bassins', hint: 'Contours des bassins versants (le remplissage reste réglé par « Opacité des bassins »)', stage: 'webgl', opacityKey: 'basinsOpacity', defaultOpacity: 1 },
-  { id: 'vectors', label: 'Voirie et rivières régionales', hint: 'Routes, rivières et rubans statiques z6–z11 (remplacés par le détail local quand il couvre la vue)', stage: 'webgl', opacityKey: 'vectorsOpacity', defaultOpacity: 1 },
-  { id: 'detail', label: 'Détail local & bâtiments 3D', hint: 'Rues, rails, sentiers, eau et bâtiments 3D z12–z14', stage: 'webgl', opacityKey: 'detailOpacity', defaultOpacity: 1 },
-  { id: 'vegetation', label: 'Végétation 3D (arbres reconstitués)', hint: 'Arbres 3D multi-sources (orthomosaïque fusionnée + modèle de scène + MNT) — zone modèle, ≤ 25 km', stage: 'webgl', opacityKey: 'vegetationOpacity', defaultOpacity: 1 },
-  { id: 'networks', label: 'Réseaux (rails, électricité, ponts)', hint: 'Rails régionaux, lignes électriques et tabliers de ponts surélevés', stage: 'webgl', opacityKey: 'networksOpacity', defaultOpacity: 1 },
-  { id: 'boundaries', label: 'Frontières', hint: 'Frontières internationales et provinciales/États', stage: 'webgl', opacityKey: 'boundariesOpacity', defaultOpacity: 1 },
+  { id: 'basins', label: 'Contours des bassins', hint: 'Contours des bassins versants (le remplissage reste réglé par « Opacité des bassins »)', stage: 'webgl', opacityKey: 'basinsOpacity', defaultOpacity: 1, moduleId: 'hydrography' },
+  { id: 'vectors', label: 'Voirie et rivières régionales', hint: 'Routes, rivières et rubans statiques z6–z11 (remplacés par le détail local quand il couvre la vue)', stage: 'webgl', opacityKey: 'vectorsOpacity', defaultOpacity: 1, moduleId: 'roads' },
+  { id: 'detail', label: 'Détail local & bâtiments 3D', hint: 'Rues, rails, sentiers, eau et bâtiments 3D z12–z14', stage: 'webgl', opacityKey: 'detailOpacity', defaultOpacity: 1, moduleId: 'networks' },
+  { id: 'vegetation', label: 'Végétation 3D (arbres reconstitués)', hint: 'Arbres 3D multi-sources (orthomosaïque fusionnée + modèle de scène + MNT) — zone modèle, ≤ 25 km', stage: 'webgl', opacityKey: 'vegetationOpacity', defaultOpacity: 1, moduleId: 'networks' },
+  { id: 'networks', label: 'Réseaux (rails, électricité, ponts)', hint: 'Rails régionaux, lignes électriques et tabliers de ponts surélevés', stage: 'webgl', opacityKey: 'networksOpacity', defaultOpacity: 1, moduleId: 'networks' },
+  { id: 'boundaries', label: 'Frontières', hint: 'Frontières internationales et provinciales/États', stage: 'webgl', opacityKey: 'boundariesOpacity', defaultOpacity: 1, moduleId: 'roads' },
 
   // --- Stade 2D : canvas superposé au-dessus de la scène WebGL.
-  { id: 'graticule', label: 'Graticule', hint: 'Méridiens et parallèles (plugin Graticule)', stage: 'overlay2d', opacityKey: 'graticuleOpacity', defaultOpacity: 1, overlayId: 'graticule-lines' },
-  { id: 'labels', label: 'Repères et libellés', hint: 'Villes, montagnes, eau, bassins, rues, échelle et curseur', stage: 'overlay2d', opacityKey: 'labelsOpacity', defaultOpacity: 1, overlayId: 'builtin-labels' },
-  { id: 'godseye', label: "God's Eye View", hint: 'Vols, séismes, satellites, feux, infrastructures (plugin God’s Eye View)', stage: 'overlay2d', opacityKey: 'godsEyeOpacity', defaultOpacity: 1, overlayId: 'gods-eye-view-overlay' },
-  { id: 'realty', label: 'Annonces RealtyAPI', hint: 'Pastilles de prix immobiliers (plugin RealtyAPI)', stage: 'overlay2d', opacityKey: 'realtyOpacity', defaultOpacity: 1, overlayId: 'realtyapi-overlay' },
-  { id: 'minimap', label: 'Mini-carte', hint: 'Mini-carte de situation (plugin Minimap)', stage: 'overlay2d', opacityKey: 'minimapOpacity', defaultOpacity: 1, overlayId: 'minimap' },
+  { id: 'graticule', label: 'Graticule', hint: 'Méridiens et parallèles (plugin Graticule)', stage: 'overlay2d', opacityKey: 'graticuleOpacity', defaultOpacity: 1, overlayId: 'graticule-lines', moduleId: 'graticule' },
+  { id: 'labels', label: 'Repères et libellés', hint: 'Villes, montagnes, eau, bassins, rues, échelle et curseur', stage: 'overlay2d', opacityKey: 'labelsOpacity', defaultOpacity: 1, overlayId: 'builtin-labels', moduleId: 'places' },
+  { id: 'godseye', label: "God's Eye View", hint: 'Vols, séismes, satellites, feux, infrastructures (plugin God’s Eye View)', stage: 'overlay2d', opacityKey: 'godsEyeOpacity', defaultOpacity: 1, overlayId: 'gods-eye-view-overlay', moduleId: 'gods-eye-view' },
+  { id: 'realty', label: 'Annonces RealtyAPI', hint: 'Pastilles de prix immobiliers (plugin RealtyAPI)', stage: 'overlay2d', opacityKey: 'realtyOpacity', defaultOpacity: 1, overlayId: 'realtyapi-overlay', moduleId: 'realtyapi' },
+  { id: 'minimap', label: 'Mini-carte', hint: 'Mini-carte de situation (plugin Minimap)', stage: 'overlay2d', opacityKey: 'minimapOpacity', defaultOpacity: 1, overlayId: 'minimap', moduleId: 'minimap' },
 ];
 
 export const LAYER_BY_ID: Record<string, LayerSpec> = Object.fromEntries(LAYERS.map((l) => [l.id, l]));
@@ -137,4 +176,53 @@ export function layerStageLabel(stage: LayerStage): string {
   if (stage === 'terrain') return 'Fond (shader terrain — ordre fixe)';
   if (stage === 'webgl') return 'Scène 3D — calques WebGL (haut → bas)';
   return 'Habillage 2D (haut → bas)';
+}
+
+
+// ------------------------------------------------------------------ Modules, groupes et interrupteurs maîtres
+export const LAYER_BY_MODULE: Record<string, LayerSpec[]> = LAYERS.reduce((acc, l) => {
+  (acc[l.moduleId] ??= []).push(l);
+  return acc;
+}, {} as Record<string, LayerSpec[]>);
+
+export const MODULE_GROUP_BY_ID: Record<string, LayerGroupId> = Object.fromEntries(LAYER_MODULES.map((m) => [m.id, m.group]));
+export const LAYER_GROUP_BY_ID: Record<string, LayerGroupSpec> = Object.fromEntries(LAYER_GROUPS.map((g) => [g.id, g]));
+
+export function moduleHasLayers(moduleId: string): boolean {
+  return Boolean(LAYER_BY_MODULE[moduleId]?.length);
+}
+
+export function moduleGroup(moduleId: string): LayerGroupId {
+  return MODULE_GROUP_BY_ID[moduleId] ?? 'habillage';
+}
+
+/** Liste de modules/groupes coupés par un interrupteur maître (état string pour le permalien : « a,b »). */
+export function parseMuteList(raw: unknown): string[] {
+  return [...new Set(String(raw ?? '').split(',').map((x) => x.trim()).filter(Boolean))];
+}
+
+export function isModuleMuted(state: Readonly<Record<string, unknown>>, moduleId: string): boolean {
+  return parseMuteList(state.mutedModules).includes(moduleId);
+}
+
+export function isGroupMuted(state: Readonly<Record<string, unknown>>, groupId: string): boolean {
+  return parseMuteList(state.mutedGroups).includes(groupId);
+}
+
+export function setMutedInList(raw: unknown, id: string, muted: boolean): string {
+  const list = parseMuteList(raw);
+  const next = muted ? [...new Set([...list, id])] : list.filter((x) => x !== id);
+  return next.join(',');
+}
+
+/**
+ * Opacité réellement appliquée au rendu : opacité du calque × interrupteurs maîtres du module et du groupe.
+ * Couper un module ou un groupe ne modifie pas les opacités choisies par l'utilisateur.
+ */
+export function effectiveLayerOpacity(state: Readonly<Record<string, unknown>>, layerId: string): number {
+  const spec = LAYER_BY_ID[layerId];
+  if (!spec) return 1;
+  const group = moduleGroup(spec.moduleId);
+  if (isModuleMuted(state, spec.moduleId) || isGroupMuted(state, group)) return 0;
+  return layerOpacity(state, layerId);
 }

@@ -42,7 +42,7 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 63 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 64 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
@@ -65,7 +65,7 @@ src/
   main.ts                  point d'entrée : manifeste → Store → Renderer → PluginHost → AppUI → boucle
   plugin-api.ts            contrat public des plugins (API, contrôles, overlays, commandes, sources)
   types.ts                 types partagés + DEFAULT_STATE
-  core/                    store réactif, PluginHost, caméra orbitale, maths matricielles, permalien (permalink.ts), registre des calques (layers.ts), échelle d’exagération (exag-scale.ts — 5× au centre, défaut 3×)
+  core/                    store réactif, PluginHost, caméra orbitale, maths matricielles, permalien (permalink.ts), registre des calques/modules/groupes + interrupteurs maîtres (layers.ts), échelle d’exagération (exag-scale.ts — 5× au centre, défaut 3×)
   engine/renderer.ts       WebGL2, boucle, LOD vectoriel, picking, entrées, résolution adaptative
   engine/gl.ts             compilation shaders, textures, blending, direction du soleil
   layers/terrain-layer.ts  heightmap GPU R16F + normales RG8 + imagerie + bassin + masque d'eau ; quadtree LOD
@@ -272,10 +272,13 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   rubans/eau + `uOpacity` bâtiments/eau), `NetworksLayer.draw` ; `TerrainLayer` applique `hdOpacity` à `uHdAlpha`.
   Clés d’opacité : `hdOpacity`, `cadastreOpacity`, `grhqOpacity`, `lidarOpacity`, `basinsOpacity`, `vectorsOpacity`,
   `detailOpacity`, `vegetationOpacity`, `networksOpacity`, `boundariesOpacity`, `graticuleOpacity`, `labelsOpacity`, `godsEyeOpacity`,
-  `realtyOpacity`, `minimapOpacity` (tous défaut 1 sauf cadastre 0,70/GRHQ 0,82/LiDAR 0,90). Panneau gauche
-  `#layer-panel` (AppUI `renderLayerPanel/buildLayerRow/syncLayerPanel/resetLayerConfiguration`) : sections
-  fond/scène 3D/habillage 2D affichées haut → bas, glisser-déposer intra-stade, ↑/↓, curseurs d’opacité, bouton
-  Réinitialiser. `tests/unit/layers.test.ts` et le contrôle e2e « Calques & transparence » valident le tout ; ne pas
+  `realtyOpacity`, `minimapOpacity` (tous défaut 1 sauf cadastre 0,70/GRHQ 0,82/LiDAR 0,90). Calques distribués par module : registre `LAYER_GROUPS` (`socle`, `scene`, `habillage`) et `LAYER_MODULES`
+  (`moduleId` sur chaque `LayerSpec`, `LAYER_BY_MODULE`, `moduleGroup`, `moduleHasLayers`) ; chaque module porte ses
+  propres lignes de calques (`#plugin-controls` : `AppUI.renderControls/buildLayerRow/buildMasterSwitch/syncLayerPanel`)
+  et un interrupteur maître, chaque groupe un interrupteur maître. État `mutedModules`/`mutedGroups` (listes string
+  pour le permalien) + `effectiveLayerOpacity(state,id)` utilisé par `Renderer`, `TerrainLayer` (HD) et les overlays
+  Données Québec ; couper un module/groupe conserve les opacités individuelles. `#layer-toolbar`/`#layer-reset`
+  remplace l’ancien `#layer-panel`; boutons ↑/↓ et glisser-déposer restent intra-stade (ordre global). `tests/unit/layers.test.ts` et le contrôle e2e « Calques & transparence » valident le tout ; ne pas
   casser le contrat de stade (fond toujours dessous, 2D toujours dessus).
 - **Approvisionnement images et détection d’objets** : `scripts/data/plan_sources.py` (`npm run sources:plan`)
   écrit `cache/source-plan/{plan,sentinel2-scenes,sentinel1-scenes,priority}.json` + `history.jsonl` : audit de
@@ -404,14 +407,14 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
 
 ## Tests et vérification
 
-- `npm test` : 49 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
+- `npm test` : 50 tests unitaires (maths, caméra, Store, Heightfield + raycast, HMPK, index bassins, PluginHost,
   OverlayManager, plugins externes réels, proxy d’overlays : validation bbox, aspect en degrés, URL WMS/ArcGIS, HD et
   tuiles natives ; cache local : racine/env, sous-dossiers, statistiques ; recherche : normalisation, abréviations,
-  score ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
+  score ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D, modules/groupes et interrupteurs maîtres ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 63 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 60 contrôles, occlusion terrain des libellés 2D à vue rasante, végétation 3D reconstituée, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques réordonnables/opacité, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 64 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 60 contrôles, occlusion terrain des libellés 2D à vue rasante, végétation 3D reconstituée, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques distribués par module avec interrupteurs maîtres module/groupe, réordonnancement/opacité, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

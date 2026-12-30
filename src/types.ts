@@ -96,6 +96,8 @@ export const DEFAULT_STATE: AppState = {
   imagery: true,
   imagerySource: 'esri',
   layerOrder: DEFAULT_LAYER_ORDER,
+  mutedModules: '',
+  mutedGroups: '',
   hdOpacity: 1,
   basinsOpacity: 1,
   vectorsOpacity: 1,

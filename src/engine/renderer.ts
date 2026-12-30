@@ -8,7 +8,7 @@ import { VectorLayer, type RenderEnv } from '../layers/vector-layer';
 import { BasinLayer } from '../layers/basin-layer';
 import { DynamicOverlayLayer, type OverlayRequest, type OverlaySourceMeta } from '../layers/overlay-layer';
 import { HdImageryLayer } from '../layers/hd-imagery-layer';
-import { LAYERS, layerOpacity, parseLayerOrder } from '../core/layers';
+import { LAYERS, effectiveLayerOpacity, parseLayerOrder } from '../core/layers';
 import { DetailLayer, type DetailRequest } from '../layers/detail-layer';
 import { NetworksLayer } from '../layers/networks-layer';
 import { VegetationLayer } from '../layers/vegetation-layer';
@@ -295,17 +295,17 @@ export class HypermapRenderer {
     const hideStatic = detailDrawable && this.detailCoversView;
     // Passes WebGL réordonnables (ordre par défaut : bassins → voirie régionale → détail → réseaux → frontières).
     const passes: Array<{ id: string; run: () => void }> = [
-      { id: 'basins', run: () => { this.basins.drawOutline(pose, state, env, layerOpacity(state, 'basins')); this.drawCalls += 1; } },
+      { id: 'basins', run: () => { this.basins.drawOutline(pose, state, env, effectiveLayerOpacity(state, 'basins')); this.drawCalls += 1; } },
       { id: 'vectors', run: () => {
         if (!pack || hideStatic) return;
-        const op = layerOpacity(state, 'vectors');
+        const op = effectiveLayerOpacity(state, 'vectors');
         this.vectors.drawRivers(pack, pose, state, env, op);
         this.vectors.drawRoads(pack, pose, state, env, op);
       } },
-      { id: 'detail', run: () => { this.detailLayer.draw(pose, state, env, layerOpacity(state, 'detail')); if (detailDrawable) this.drawCalls += 1; } },
-      { id: 'vegetation', run: () => { this.vegetationLayer.draw(pose, state, env, layerOpacity(state, 'vegetation')); if (this.vegetationLayer.drawable) this.drawCalls += 1; } },
-      { id: 'networks', run: () => { this.networksLayer.draw(pose, state, env, layerOpacity(state, 'networks')); this.drawCalls += 1; } },
-      { id: 'boundaries', run: () => { if (pack) { this.vectors.drawBoundaries(pack, pose, state, env, layerOpacity(state, 'boundaries')); this.drawCalls += 6; } } },
+      { id: 'detail', run: () => { this.detailLayer.draw(pose, state, env, effectiveLayerOpacity(state, 'detail')); if (detailDrawable) this.drawCalls += 1; } },
+      { id: 'vegetation', run: () => { this.vegetationLayer.draw(pose, state, env, effectiveLayerOpacity(state, 'vegetation')); if (this.vegetationLayer.drawable) this.drawCalls += 1; } },
+      { id: 'networks', run: () => { this.networksLayer.draw(pose, state, env, effectiveLayerOpacity(state, 'networks')); this.drawCalls += 1; } },
+      { id: 'boundaries', run: () => { if (pack) { this.vectors.drawBoundaries(pack, pose, state, env, effectiveLayerOpacity(state, 'boundaries')); this.drawCalls += 6; } } },
     ];
     passes.sort((a, b) => rankOf(a.id) - rankOf(b.id));
     for (const pass of passes) pass.run();
@@ -313,7 +313,7 @@ export class HypermapRenderer {
     this.builtinOverlay.probe = this.probe;
     this.builtinOverlay.probeScreen = this.probeScreen;
     const overlayOpacities: Record<string, number> = {};
-    for (const l of LAYERS) if (l.stage === 'overlay2d') overlayOpacities[l.id] = layerOpacity(state, l.id);
+    for (const l of LAYERS) if (l.stage === 'overlay2d') overlayOpacities[l.id] = effectiveLayerOpacity(state, l.id);
     this.overlay.draw(this.buildOverlayFrame(pose, state, dt), layerOrder, overlayOpacities);
 
     // Statistiques lissées, mises à jour 4 fois par seconde.
@@ -519,7 +519,8 @@ export class HypermapRenderer {
     const enabled = { cadastre: Boolean(state.cadastre), grhq: Boolean(state.grhq), lidar: Boolean(state.lidar) };
     const hdSource = String(state.imagerySource || 'esri');
     const hdEligible = Boolean(state.imagery && state.hdImagery && this.hdLayer.supports(hdSource));
-    const sig = `${+enabled.cadastre}|${+enabled.grhq}|${+enabled.lidar}|${state.cadastreOpacity}|${state.grhqOpacity}|${state.lidarOpacity}|${+hdEligible}|${hdSource}`;
+    const eff = { cadastre: effectiveLayerOpacity(state, 'cadastre'), grhq: effectiveLayerOpacity(state, 'grhq'), lidar: effectiveLayerOpacity(state, 'lidar'), hd: effectiveLayerOpacity(state, 'hd') };
+    const sig = `${+enabled.cadastre}|${+enabled.grhq}|${+enabled.lidar}|${eff.cadastre}|${eff.grhq}|${eff.lidar}|${eff.hd}|${+hdEligible}|${hdSource}`;
     const camSig = `${pose.targetX.toFixed(2)},${pose.targetY.toFixed(2)},${pose.distance.toFixed(2)},${pose.yaw.toFixed(1)},${pose.pitch.toFixed(1)}`;
     if (camSig !== this.overlayCameraSig) { this.overlayCameraSig = camSig; this.overlayDirty = true; this.overlayLastCamChange = now; }
     if (sig !== this.overlaySignatures) { this.overlaySignatures = sig; this.overlayDirty = true; }
@@ -529,9 +530,9 @@ export class HypermapRenderer {
     const anyOverlay = enabled.cadastre || enabled.grhq || enabled.lidar;
     const visible = anyOverlay || hdEligible ? this.computeVisibleOverlayBBox(pose) : null;
     const requests: OverlayRequest[] = [
-      { id: 'cadastre', enabled: enabled.cadastre, opacity: state.cadastreOpacity, bbox: enabled.cadastre ? this.computeSquareOverlayBBox(pose, 3.6) : null },
-      { id: 'grhq', enabled: enabled.grhq, opacity: state.grhqOpacity, bbox: visible },
-      { id: 'lidar', enabled: enabled.lidar, opacity: state.lidarOpacity, bbox: enabled.lidar ? this.computeSquareOverlayBBox(pose, 21) : null },
+      { id: 'cadastre', enabled: enabled.cadastre, opacity: eff.cadastre, bbox: enabled.cadastre ? this.computeSquareOverlayBBox(pose, 3.6) : null },
+      { id: 'grhq', enabled: enabled.grhq, opacity: eff.grhq, bbox: visible },
+      { id: 'lidar', enabled: enabled.lidar, opacity: eff.lidar, bbox: enabled.lidar ? this.computeSquareOverlayBBox(pose, 21) : null },
     ];
     this.overlayLayer.update(requests, pose.distance);
     const targetPx = Math.round(Math.min(8192, Math.max(1024, this.cssWidth * Math.min(2, window.devicePixelRatio || 1))));
