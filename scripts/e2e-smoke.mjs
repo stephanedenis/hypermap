@@ -530,6 +530,7 @@ try {
   const bmState = await page.evaluate(() => ({ pins: window.hypermap.renderer.builtinOverlay.bookmarks.length, open: !document.getElementById('bookmarks-panel').classList.contains('hidden') }));
   const bmStore = await (await fetch(`${BASE}/api/bookmarks`)).json();
   for (const b of bmStore.bookmarks || []) if (String(b.name).startsWith('E2E ')) await fetch(`${BASE}/api/bookmarks/${encodeURIComponent(b.id)}`, { method: 'DELETE' });
+  for (const list of bmStore.lists || []) if (String(list).startsWith('E2E')) await fetch(`${BASE}/api/bookmarks/lists?name=${encodeURIComponent(list)}`, { method: 'DELETE' });
   const bmAfter = await (await fetch(`${BASE}/api/bookmarks`)).json();
   const bmLeft = (bmAfter.bookmarks || []).filter((b) => String(b.name).startsWith('E2E ')).length;
   await page.locator('#bookmarks-close').click();
