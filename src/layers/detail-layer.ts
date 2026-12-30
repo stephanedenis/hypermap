@@ -138,6 +138,7 @@ layout(location=0) in vec2 aUv;
 layout(location=1) in vec3 aNormal;
 layout(location=2) in float aHeight;
 layout(location=3) in float aTint;
+layout(location=4) in vec3 aColor;
 uniform sampler2D uHeight;
 uniform mat4 uViewProj;
 uniform vec2 uDomainKm;
@@ -147,6 +148,7 @@ out vec3 vNormal;
 out float vTint;
 out vec3 vWorld;
 out float vGround;
+out vec3 vColor;
 void main() {
   vec2 xy = aUv * uDomainKm;
   vec2 uv = clamp(aUv, 0.0, 1.0);
@@ -155,6 +157,7 @@ void main() {
   vNormal = aNormal;
   vTint = aTint;
   vGround = ground;
+  vColor = aColor;
   gl_Position = uViewProj * vec4(vWorld, 1.0);
 }`;
 const BUILDING_FRAGMENT = `#version 300 es
@@ -163,6 +166,7 @@ in vec3 vNormal;
 in float vTint;
 in vec3 vWorld;
 in float vGround;
+in vec3 vColor;
 uniform vec3 uSun;
 uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
@@ -180,8 +184,8 @@ void main() {
   float roof = smoothstep(0.5, 0.9, n.z);
   vec3 wallCool = vec3(0.63, 0.67, 0.72);
   vec3 wallWarm = vec3(0.71, 0.65, 0.55);
-  vec3 base = mix(wallCool, wallWarm, vTint);
-  base = mix(base, base * 1.18 + vec3(0.03), roof);
+  vec3 base = dot(vColor, vec3(1.0)) > 0.05 ? vColor : mix(wallCool, wallWarm, vTint);
+  base = mix(base, base * 1.12 + vec3(0.02), roof);
   vec3 lit = base * (0.5 + 0.62 * lambert);
   // Occlusion / contact au sol : le pied des murs s'assombrit légèrement.
   vec3 V = normalize(uCameraPos - vWorld);
@@ -258,6 +262,17 @@ export class DetailLayer {
   private waterwayLines = 0;
   labelList: DetailLabel[] = [];
   private ready = false;
+  private buildingLook = new Map<string, { roof: [number, number, number]; wall: [number, number, number] }>();
+
+  /** Charge les couleurs de toiture/façade échantillonnées (data/3d-model/buildings.json) ; repli procédural sinon. */
+  setBuildingColors(data: { buildings?: Array<{ lon: number; lat: number; roof?: number[]; wall?: number[] }> } | null): void {
+    this.buildingLook.clear();
+    for (const b of data?.buildings ?? []) {
+      if (!Array.isArray(b.roof) || !Array.isArray(b.wall)) continue;
+      const key = `${b.lon.toFixed(4)},${b.lat.toFixed(4)}`;
+      this.buildingLook.set(key, { roof: [b.roof[0], b.roof[1], b.roof[2]], wall: [b.wall[0], b.wall[1], b.wall[2]] });
+    }
+  }
 
   init(gl: WebGL2RenderingContext, domain: DetailDomain, notify: (message: string) => void): void {
     this.gl = gl;
@@ -443,6 +458,7 @@ export class DetailLayer {
     const buildingVerts: number[] = [];
     let buildingTotal = 0;
     let buildingMaxEdgeKm = 0;
+    const COLORLESS: [number, number, number] = [0, 0, 0];
     const rawBuildings = zoom >= 13 && Array.isArray(data.buildings) ? data.buildings : [];
     const MAX_BUILDINGS = 12000;
     const MAX_BUILDING_VERTS = 520000;
@@ -465,7 +481,7 @@ export class DetailLayer {
       return [w, s, e, n] as [number, number, number, number];
     };
     for (const b of rawBuildings) {
-      if (buildingTotal >= MAX_BUILDINGS || buildingVerts.length / 7 > MAX_BUILDING_VERTS) break;
+      if (buildingTotal >= MAX_BUILDINGS || buildingVerts.length / 10 > MAX_BUILDING_VERTS) break;
       if (!b || !Array.isArray(b.rings) || !b.rings.length || b.rings.length > 24) continue;
       let ringPts = 0; for (const r of b.rings) ringPts += Array.isArray(r) ? r.length / 2 : 0;
       if (ringPts > 600) continue;
@@ -502,10 +518,17 @@ export class DetailLayer {
         else outers.push({ km: ring.km, holes: [], bbox: ring.bbox, area: ring.area });
       }
       for (const poly of outers) {
-        if (buildingTotal >= MAX_BUILDINGS || buildingVerts.length / 7 > MAX_BUILDING_VERTS) break;
+        if (buildingTotal >= MAX_BUILDINGS || buildingVerts.length / 10 > MAX_BUILDING_VERTS) break;
         const spanKm = Math.max(poly.bbox[2] - poly.bbox[0], poly.bbox[3] - poly.bbox[1]);
         if (spanKm > 0.6) continue; // anneau aberrant (> 600 m) ignoré
         const tint = Math.abs(Math.sin(poly.km[0] * 12.9898 + poly.km[1] * 78.233) * 43758.5453) % 1;
+        // Couleur réelle de toiture/façade si le bâtiment appartient à la zone modèle 3D.
+        let clon = 0, clat = 0; const cn = poly.km.length / 2;
+        for (let i = 0; i < cn; i++) { clon += poly.km[i * 2]; clat += poly.km[i * 2 + 1]; }
+        clon = d.west + (clon / cn) / d.kLon; clat = d.south + (clat / cn) / d.kLat;
+        const look = this.buildingLook.get(`${clon.toFixed(4)},${clat.toFixed(4)}`);
+        const wallCol = look ? look.wall : COLORLESS;
+        const roofCol = look ? look.roof : COLORLESS;
         let added = false;
         const allRings = [poly.km, ...poly.holes];
         for (const km of allRings) {
@@ -517,7 +540,7 @@ export class DetailLayer {
             if (len < 1e-5) continue;
             const nx = -dy / len, ny = dx / len;
             const au = ax / d.widthKm, av = ay / d.heightKm, bu = bx / d.widthKm, bv = by / d.heightKm;
-            const pushB = (u: number, v: number, h: number) => buildingVerts.push(u, v, nx, ny, 0, h, tint);
+            const pushB = (u: number, v: number, h: number) => buildingVerts.push(u, v, nx, ny, 0, h, tint, wallCol[0], wallCol[1], wallCol[2]);
             pushB(au, av, mhKm); pushB(bu, bv, mhKm); pushB(bu, bv, hKm);
             pushB(au, av, mhKm); pushB(bu, bv, hKm); pushB(au, av, hKm);
             added = true;
@@ -529,7 +552,7 @@ export class DetailLayer {
         const tri = earcut(flatKm, holes, 2);
         for (let t = 0; t < tri.length; t++) {
           const idx = tri[t];
-          buildingVerts.push(flatKm[idx * 2] / d.widthKm, flatKm[idx * 2 + 1] / d.heightKm, 0, 0, 1, hKm, tint);
+          buildingVerts.push(flatKm[idx * 2] / d.widthKm, flatKm[idx * 2 + 1] / d.heightKm, 0, 0, 1, hKm, tint, roofCol[0], roofCol[1], roofCol[2]);
         }
         // Métrique de non-régression : une toiture ne doit jamais relier des anneaux distants.
         for (let t = 0; t + 2 < tri.length; t += 3) {
@@ -579,11 +602,12 @@ export class DetailLayer {
       this.buildingVbo = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buildingVbo);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(buildingVerts), gl.STATIC_DRAW);
-      const stride = 28; // 7 floats : uv(2), normal(3), hauteur(1), teinte(1)
+      const stride = 40; // 10 floats : uv(2), normal(3), hauteur(1), teinte(1), couleur(3)
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0);
       gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 8);
       gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 20);
       gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 24);
+      gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, stride, 28);
       gl.bindVertexArray(null);
     }
     this.waterCount = waterVerts.length / 2;

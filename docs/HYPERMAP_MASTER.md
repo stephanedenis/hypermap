@@ -26,8 +26,12 @@ meilleur matériau disponible et en ajoutant une restitution 3D fine multi-sourc
 
 ## 2. Modélisation 3D fine multi-tuiles
 
-- Les bâtiments 3D proviennent du détail OpenMapTiles/OSM z14 (hauteurs `render_height`) et sont déjà extrudés avec
-  occlusion terrain.
+- Les bâtiments 3D proviennent du détail OpenMapTiles/OSM z14 (hauteurs `render_height`) et sont extrudés avec
+  occlusion terrain. `scripts/data/build_3d_buildings.mjs` + `scripts/data/sample_building_colors.py` (appelés par
+  `npm run data:3d`) extraient les empreintes/hauteurs OSM de la zone Montréal centre et échantillonnent dans
+  l'orthomosaïque fusionnée la couleur médiane de toiture et une teinte de façade par bâtiment →
+  `data/3d-model/buildings.json` (141 bâtiments colorés au dernier build, 13 Ko, local ignoré par Git). `DetailLayer`
+  applique ces couleurs réelles (attribut `aColor`, murs/roof distincts) et garde le repli procédural ailleurs.
 - La **végétation 3D reconstituée** est livrée : `scripts/data/build_3d_model.py` (`npm run data:3d`) croise plusieurs
   sources de la même emprise — orthomosaïque fusionnée haute résolution (verdure locale, luminance, rugosité de
   couronnes), modèle de scène multi-années (végétation, canopée, eau, altitude, pente, confiance) et MNT — pour

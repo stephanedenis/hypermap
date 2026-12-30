@@ -216,6 +216,7 @@ export class HypermapRenderer {
     this.detailLayer.init(gl, { ...domainDegrees, kLon: this.domain.kLon, kLat: this.domain.kLat, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
     this.vegetationLayer.init(gl, { ...domainDegrees, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
     void this.vegetationLayer.load('/data/3d-model/vegetation.json');
+    void fetch('/data/3d-model/buildings.json').then((r) => r.ok ? r.json() : null).then((d) => { if (d) this.detailLayer.setBuildingColors(d); }).catch(() => {});
     this.networksLayer.init(gl, { ...domainDegrees, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
     await this.networksLayer.load({ railways: m.railways?.url, powerLines: m.powerLines?.url, bridges: m.bridges?.url }).catch(() => {});
     this.overlayDirty = true;
