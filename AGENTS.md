@@ -5,7 +5,7 @@ Instructions pour les agents (DSH et autres) qui travaillent dans ce dépôt.
 ## Contexte
 
 - **HyperMap** est une application locale de carte 3D en relief du **sud du Québec et des régions voisines** :
-  relief exagérable de 1× à 80× (6× par défaut), plans d'eau, rivières, routes, frontières, localités, sommets,
+  relief exagérable de 1× à 80× (3× par défaut ; échelle de curseur non linéaire avec 5× au centre), plans d'eau, rivières, routes, frontières, localités, sommets,
   noms de rues progressifs sans chevauchement (option désactivable),
   courbes de niveau, teinte altimétrique, **5 sources d’imagerie (+ Google Satellite en opt-in local-only) et une source dérivée `fusion` multi-sources / orthomosaïques locales** et **bassins versants HydroBASINS**,
   plus des couches optionnelles **Données Québec** (Cadastre, GRHQ, lits d’écoulement potentiels LiDAR).
@@ -64,7 +64,7 @@ src/
   main.ts                  point d'entrée : manifeste → Store → Renderer → PluginHost → AppUI → boucle
   plugin-api.ts            contrat public des plugins (API, contrôles, overlays, commandes, sources)
   types.ts                 types partagés + DEFAULT_STATE
-  core/                    store réactif, PluginHost, caméra orbitale, maths matricielles, permalien (permalink.ts), registre des calques (layers.ts), échelle d’exagération (exag-scale.ts)
+  core/                    store réactif, PluginHost, caméra orbitale, maths matricielles, permalien (permalink.ts), registre des calques (layers.ts), échelle d’exagération (exag-scale.ts — 5× au centre, défaut 3×)
   engine/renderer.ts       WebGL2, boucle, LOD vectoriel, picking, entrées, résolution adaptative
   engine/gl.ts             compilation shaders, textures, blending, direction du soleil
   layers/terrain-layer.ts  heightmap GPU R16F + normales RG8 + imagerie + bassin + masque d'eau ; quadtree LOD
@@ -409,7 +409,7 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,
   test de pixels cadastre au-dessus du HD, détail z14 rues/ruisseaux/plans d’eau, priorité des villes sur les rues en
-  détail z12, permalien (URL à jour + réouverture directe avec GRHQ), sonde, 6× par défaut, clic gauche = pan, clic
+  détail z12, permalien (URL à jour + réouverture directe avec GRHQ), sonde, 3× par défaut, clic gauche = pan, clic
   droit = orbite, zoom vers le curseur, noms de villes/rues, boussole, zoom +/−, 2D/3D, préréglage Gaspésie, clavier,
   contrôles, 60×, export PNG, 4K).
   En cas d'échec, le script nettoie le serveur et sort en code 1.

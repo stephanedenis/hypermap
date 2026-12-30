@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import { DEFAULT_STATE } from '../../src/types';
 import { EXAG_CENTER, EXAG_MAX, EXAG_MIN, EXAG_SLIDER_CENTER, EXAG_SLIDER_MAX, exagFromSlider, exagScalePercent, sliderFromExag } from '../../src/core/exag-scale';
 
 describe('échelle non linéaire d’exagération du relief', () => {
   it('place 5× au centre exact et 1×/80× aux extrémités', () => {
+    expect(DEFAULT_STATE.exaggeration).toBe(3);
     expect(exagFromSlider(EXAG_SLIDER_CENTER)).toBe(EXAG_CENTER);
     expect(exagFromSlider(0)).toBe(EXAG_MIN);
     expect(exagFromSlider(EXAG_SLIDER_MAX)).toBe(EXAG_MAX);

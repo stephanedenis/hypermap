@@ -23,7 +23,7 @@ nécessaire pour utiliser l'application.
 
 ## En bref
 
-- **Relief ajustable en direct** : curseur 1×–80×, **6× par défaut**, et raccourcis 1×, 3×, 6×, 12×, 25×, 45×. Le MNT
+- **Relief ajustable en direct** : curseur non linéaire 1×–80× (**5× au centre**), **3× par défaut**, raccourcis 1×, 2×, 2,5×, 3×, 5×, 12×, 25×, 45×. Le MNT
   est déplacé sur le GPU (heightmap 8192×4096, R16F) avec un quadtree LOD sans couture visible.
 - **Lecture altimétrique** : teinte hypsométrique 0–2 000 m, courbes de niveau 100 m / 500 m, ombrage solaire réglable,
   sonde d'altitude au survol (coordonnées, altitude, bassin versant).
@@ -371,7 +371,7 @@ proprement (toasts) sans bloquer la carte de base ; les réponses déjà en cach
 
 L’adresse de la barre du navigateur est **mise à jour automatiquement** (via `history.replaceState`, sans créer
 d’entrées d’historique) dès que la caméra se stabilise ou que les couches changent : elle contient toujours `lon`, `lat`,
-`dist`, `yaw`, `pitch`, `immediate=1`, `exag` si différent de 6, et uniquement les réglages/couches non par défaut. Le
+`dist`, `yaw`, `pitch`, `immediate=1`, `exag` si différent de 3, et uniquement les réglages/couches non par défaut. Le
 bouton **🔗 Copier le lien de la vue** de la barre supérieure copie cette URL. Il suffit de la rouvrir pour retrouver
 exactement la même vue, la même source d’imagerie et les mêmes couches (les paramètres `dpr`/`scale` sont conservés ;
 la rotation automatique n’est pas partagée). Exemple :
@@ -576,7 +576,7 @@ npm run data:verify  # intégrité des données + altitudes de référence
 Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 53 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
 5 sources d’imagerie (+ Google opt-in si construit + fusion locale), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
 lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
-⚖ de licences/fonctionnalités, exagération par défaut 6×, changement de source d’imagerie à chaud, clic gauche = déplacement,
+⚖ de licences/fonctionnalités, exagération par défaut 3×, changement de source d’imagerie à chaud, clic gauche = déplacement,
 clic droit = orbite, zoom vers le curseur, apparition sans chevauchement des noms de villes et de rues, **priorité des
 villes/villages sur les noms de rues**, option « Noms de rues » désactivable, préréglage Gaspésie avec bascule z11,
 boussole, boutons + / −, bascule 2D/3D, clavier, contrôles des plugins, exagération 60×, export PNG téléchargé, API et

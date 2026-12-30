@@ -80,7 +80,7 @@ try {
   });
   check('WebGL2 matériel actif', boot.glOk && boot.glError === 0 && /NVIDIA|AMD|Intel|Apple|Mesa|ANGLE/i.test(boot.gpu), boot.gpu);
   check('MNT 8192×4096 + eau + bassins + rues chargés', boot.dem[0] === 8192 && boot.dem[1] === 4096 && boot.water && boot.basins && boot.streets > 1000 && boot.streetLabels === boot.streets, `${boot.streets} noms de rues`);
-  check('Exagération par défaut = 6×', boot.exag === 6 && boot.exagLabel.includes('6'), `valeur ${boot.exag}, affichage ${boot.exagLabel}`);
+  check('Exagération par défaut = 3×', boot.exag === 3 && boot.exagLabel.includes('3'), `valeur ${boot.exag}, affichage ${boot.exagLabel}`);
   check('12 plugins chargés (7 intégrés + 5 externes, dont God’s Eye View et RealtyAPI)', boot.plugins.length === 12 && boot.plugins.every((p) => p.endsWith(':loaded')) && boot.plugins.some((p) => p.startsWith('gods-eye-view:loaded')) && boot.plugins.some((p) => p.startsWith('realtyapi:loaded')) && boot.plugins.some((p) => p.startsWith('networks:loaded')), boot.plugins.join(', '));
   check('Contrôles générés par les plugins', boot.groups.length === 11 && boot.controls >= 53, `${boot.groups.length} groupes, ${boot.controls} contrôles`);
   check('Toponymie complète : villes/villages, montagnes/collines, lacs/rivières', Boolean(boot.topo && boot.topo.places > 10000 && boot.topo.peaks > 5000 && boot.topo.hills > 50 && boot.topo.lakes > 10000 && boot.topo.rivers > 1000 && boot.topo.water > 50000 && boot.topoPlaces === boot.topo.places && boot.topoPeaks === boot.topo.peaks && boot.topoHills > 0 && boot.topoWater === boot.topo.water && boot.labelStats.cities > 0 && boot.labelStats.peaks > 0 && boot.labelStats.water > 0), boot.topo ? `${boot.topo.places} lieux, ${boot.topo.peaks} sommets/collines (${boot.topo.hills} collines), ${boot.topo.lakes} lacs, ${boot.topo.rivers} rivières — affichés : ${boot.labelStats.cities} villes, ${boot.labelStats.peaks} montagnes, ${boot.labelStats.water} eaux` : 'toponymie absente');
@@ -286,7 +286,7 @@ try {
   await page.waitForTimeout(2200);
   const exag = await page.evaluate(() => ({ value: window.hypermap.store.get('exaggeration'), label: document.getElementById('exag-value').textContent, glError: window.hypermap.renderer.gl.getError(), fps: parseInt(document.getElementById('stat-fps').textContent, 10), tris: document.getElementById('stat-tris').textContent }));
   check('Exagération poussée à 60× sans erreur', Math.abs(exag.value - 60) < 0.2 && exag.label.includes('60') && exag.glError === 0, `valeur ${exag.value}×, FPS ${exag.fps}, ${exag.tris}`);
-  await page.evaluate(() => window.hypermap.store.set('exaggeration', 6));
+  await page.evaluate(() => window.hypermap.store.set('exaggeration', 3));
 
   // Capture téléchargée.
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('#btn-shot').click()]);

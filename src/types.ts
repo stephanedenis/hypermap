@@ -84,7 +84,7 @@ export interface AppState {
 }
 
 export const DEFAULT_STATE: AppState = {
-  exaggeration: 6,
+  exaggeration: 3,
   hypsometric: true,
   imagery: true,
   imagerySource: 'esri',
