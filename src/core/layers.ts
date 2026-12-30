@@ -9,7 +9,7 @@ export type LayerStage = 'terrain' | 'webgl' | 'overlay2d';
 
 export type LayerOpacityKey =
   | 'hdOpacity' | 'cadastreOpacity' | 'grhqOpacity' | 'lidarOpacity'
-  | 'basinsOpacity' | 'vectorsOpacity' | 'detailOpacity' | 'networksOpacity' | 'boundariesOpacity'
+  | 'basinsOpacity' | 'vectorsOpacity' | 'detailOpacity' | 'vegetationOpacity' | 'networksOpacity' | 'boundariesOpacity'
   | 'graticuleOpacity' | 'labelsOpacity' | 'godsEyeOpacity' | 'realtyOpacity' | 'minimapOpacity';
 
 export interface LayerSpec {
@@ -36,6 +36,7 @@ export const LAYERS: readonly LayerSpec[] = [
   { id: 'basins', label: 'Contours des bassins', hint: 'Contours des bassins versants (le remplissage reste réglé par « Opacité des bassins »)', stage: 'webgl', opacityKey: 'basinsOpacity', defaultOpacity: 1 },
   { id: 'vectors', label: 'Voirie et rivières régionales', hint: 'Routes, rivières et rubans statiques z6–z11 (remplacés par le détail local quand il couvre la vue)', stage: 'webgl', opacityKey: 'vectorsOpacity', defaultOpacity: 1 },
   { id: 'detail', label: 'Détail local & bâtiments 3D', hint: 'Rues, rails, sentiers, eau et bâtiments 3D z12–z14', stage: 'webgl', opacityKey: 'detailOpacity', defaultOpacity: 1 },
+  { id: 'vegetation', label: 'Végétation 3D (arbres reconstitués)', hint: 'Arbres 3D multi-sources (orthomosaïque fusionnée + modèle de scène + MNT) — zone modèle, ≤ 25 km', stage: 'webgl', opacityKey: 'vegetationOpacity', defaultOpacity: 1 },
   { id: 'networks', label: 'Réseaux (rails, électricité, ponts)', hint: 'Rails régionaux, lignes électriques et tabliers de ponts surélevés', stage: 'webgl', opacityKey: 'networksOpacity', defaultOpacity: 1 },
   { id: 'boundaries', label: 'Frontières', hint: 'Frontières internationales et provinciales/États', stage: 'webgl', opacityKey: 'boundariesOpacity', defaultOpacity: 1 },
 

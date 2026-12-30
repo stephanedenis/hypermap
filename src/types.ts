@@ -70,6 +70,9 @@ export interface AppState {
   powerLines: boolean;
   paths: boolean;
   buildings3d: boolean;
+  vegetation3d: boolean;
+  treeHeightScale: number;
+  treeDensity: number;
   sunAzimuth: number;
   sunElevation: number;
   autoRotate: boolean;
@@ -97,6 +100,7 @@ export const DEFAULT_STATE: AppState = {
   basinsOpacity: 1,
   vectorsOpacity: 1,
   detailOpacity: 1,
+  vegetationOpacity: 1,
   networksOpacity: 1,
   boundariesOpacity: 1,
   graticuleOpacity: 1,
@@ -122,6 +126,9 @@ export const DEFAULT_STATE: AppState = {
   powerLines: true,
   paths: true,
   buildings3d: true,
+  vegetation3d: true,
+  treeHeightScale: 1,
+  treeDensity: 0.85,
   sunAzimuth: 315,
   sunElevation: 38,
   autoRotate: false,

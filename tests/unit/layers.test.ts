@@ -25,12 +25,12 @@ describe('registre des calques', () => {
   it('réordonne uniquement à l’intérieur d’un même stade (flèches et glisser-déposer)', () => {
     const base = DEFAULT_LAYER_ORDER;
     const up = moveLayerInStage(base, 'networks', 1)!;
-    expect(layersOfStage(parseLayerOrder(up), 'webgl')).toEqual(['basins', 'vectors', 'detail', 'boundaries', 'networks']);
+    expect(layersOfStage(parseLayerOrder(up), 'webgl')).toEqual(['basins', 'vectors', 'detail', 'vegetation', 'boundaries', 'networks']);
     expect(moveLayerInStage(up, 'networks', 1)).toBeNull();
     expect(moveLayerInStage(up, 'networks', -1)).toBe(base);
     expect(moveLayerInStage(base, 'hd', 1)).toBeNull();
     const drag = moveLayerRelative(base, 'basins', 'networks', true)!;
-    expect(layersOfStage(parseLayerOrder(drag), 'webgl')).toEqual(['vectors', 'detail', 'networks', 'basins', 'boundaries']);
+    expect(layersOfStage(parseLayerOrder(drag), 'webgl')).toEqual(['vectors', 'detail', 'vegetation', 'networks', 'basins', 'boundaries']);
     expect(moveLayerRelative(base, 'basins', 'minimap', true)).toBeNull();
   });
 

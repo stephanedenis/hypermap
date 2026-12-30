@@ -159,7 +159,7 @@ Les libellés 2D (villes, montagnes, eau, bassins, rues) sont testés par ligne 
 
 ### Source HyperMap Master (paramétrable, multi-sources)
 
-La source d’imagerie **HyperMap Master** combine le bitmap fusionné harmonisé et des tuiles HD composites choisies par tuile/zoom (dépôt privé, cache Google local, Esri, repli z20 Esri agrandi), avec un rehaussement réglable dans le shader du terrain (profil Naturel/Ultra/Analytique/Personnalisé, netteté, contraste, saturation — groupe *Altimétrie*). Spécification et limites : [docs/HYPERMAP_MASTER.md](docs/HYPERMAP_MASTER.md).
+La source d’imagerie **HyperMap Master** combine le bitmap fusionné harmonisé et des tuiles HD composites choisies par tuile/zoom (dépôt privé, cache Google local, Esri, repli z20 Esri agrandi), avec un rehaussement réglable dans le shader du terrain (profil Naturel/Ultra/Analytique/Personnalisé, netteté, contraste, saturation — groupe *Altimétrie*). S’y ajoute la **végétation 3D reconstituée** multi-sources (`npm run data:3d`, couche WebGL *Végétation 3D*, échelle et densité paramétrables). Spécification et limites : [docs/HYPERMAP_MASTER.md](docs/HYPERMAP_MASTER.md).
 
 ### Calques, ordre de superposition et transparence
 
@@ -503,6 +503,7 @@ l'ouest de Terre-Neuve-et-Labrador, le Maine, le New Hampshire, le Vermont et le
 | Donnée | Source | Traitement | Sortie |
 |---|---|---|---|
 | Relief | Terrain Tiles (Terrarium) z11, AWS Open Data / Mapzen — 6 784 tuiles | Mosaïque, rééchantillonnage bilinéaire, normales RG8, float16 | `data/dem/height.f16` (67 Mo), `normal.bin` (67 Mo), `meta.json` |
+| Végétation 3D reconstituée multi-sources | Orthomosaïque fusionnée, modèle de scène multi-années, MNT | `scripts/data/build_3d_model.py` (`npm run data:3d`) | `data/3d-model/vegetation.json` (instances d’arbres, local) |
 | Plan d’approvisionnement images/détection | Cache HD, dépôt privé, STAC Sentinel-2 L2A, modèle de scène | `scripts/data/plan_sources.py` (`npm run sources:plan`) | `cache/source-plan/plan.json`, `sentinel2-scenes.json`, `priority.json` |
 | Imagerie (6 sources + `fusion`) | Google Satellite z10, Esri World Imagery z10, EOX Sentinel-2 cloudless 2025 et 2020 z10, NASA GIBS MODIS Terra 2024-09-15 z9, USGS NAIP z10 ; fusion dérivée des bases disponibles | Mosaïque, recadrage, rééchantillonnage Lanczos, miroir nord/sud, repli Esri ; fusion qualité/netteté/nuages/couleur | `data/raster/imagery-<id>.jpg`, `imagery-fusion.jpg`, `imagery.json`, `imagery-fusion.json` |
 | Orthomosaïque fine depuis cache | tuiles HD en cache (`cache/hd-tiles/<source>/<z>/<x>_<y>.jpg`) | `scripts/data/fuse_imagery.py ortho [--repo ../hypermap-tiles --seasons …]` | `data/ortho/<nom>.jpg` + `.jgw` + `.json` ; `cache/hd-tiles/fusion/` ; dépôt privé `tiles/<saison>/<z>/…` + métadonnées inférées (quadtree reconstruit dynamiquement) |
@@ -577,11 +578,11 @@ reproductible.
 npm test             # 49 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 62 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 63 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
-Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 57 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
+Le test e2e vérifie notamment : WebGL2 matériel, chargement des 12 plugins (11 groupes, 60 contrôles), ponts (inventaire + tabliers surélevés), menu 🔑 des clés API, zoom extrême, cache hors-ligne, des 23 367 noms de rues, des
 5 sources d’imagerie (+ Google opt-in si construit + fusion locale), du cache local (`/api/cache/stats` + panneau 💾), de la fiche de
 lot cadastral au clic, de la recherche intelligente, des rails/lignes électriques/sentiers/bâtiments 3D et du panneau
 ⚖ de licences/fonctionnalités, exagération par défaut 3×, changement de source d’imagerie à chaud, clic gauche = déplacement,

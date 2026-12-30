@@ -42,13 +42,14 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 62 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 63 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
 | `npm run imagery:fuse -- ortho --bbox O,S,E,N [--sources esri] [--name nom] [--publish] [--repo ../hypermap-tiles --seasons real,summer,autumn,winter,spring]` | Assemble une orthomosaïque fine depuis les tuiles HD en cache (vignettage radial par tuile, recalage corrélation de phase, harmonisation couleur, nuages/raccords fondus) ; `--publish` alimente `cache/hd-tiles/fusion/` (source HD `fusion`) |
 | `npm run imagery:fuse:selftest` | Autotest Python : vignettage synthétique, recalage sous-pixel, harmonisation couleur |
 | `npm run sources:plan` | Audit de couverture HD + découverte STAC Sentinel-2 datée + priorités de détection d’objets (`cache/source-plan/`) |
+| `npm run data:3d` | Reconstruit `data/3d-model/vegetation.json` (arbres 3D multi-sources : position, hauteur, port, confiance) |
 | `npm run season:model` | Construit le cache de modèle de scène multi-années `cache/season-model/` (20 canaux par cellule) pour la future reconstitution saisonnière IA |
 | `npm run data:lake-altitudes` | Enrichit `data/labels/toponyms.json` avec l’altitude `altM` des lacs (OSM `ele` ou MNT local) |
 | `npm run data:build` | Reconstruit toutes les données (scripts Python + Node, tuiles en cache ; inclut rues z12, toponymie, rails, lignes électriques) |
@@ -74,6 +75,7 @@ src/
   layers/hd-imagery-layer.ts  tuiles natives HD Google (z20) / Esri (z19) / EOX (z14) / HyperMap Master (z20 composite) en mosaïque Web Mercator, overlay sous les couches DQ
   layers/detail-layer.ts   détail z12–z14 (rues, rails, sentiers, ruisseaux, eau earcut, bâtiments 3D, libellés) en GPU
   layers/networks-layer.ts rails régionaux + lignes électriques (transport + distribution cellulisée) drapés
+  layers/vegetation-layer.ts  arbres 3D instanciés (feuillus/conifères) reconstitués multi-sources, paramétrables
   overlays/                OverlayManager (canvas 2D) + BuiltinOverlay (villes, montagnes/collines, eau, bassins, rues)
   sources/                 chargement HTTP, parseur HMPK, Heightfield (échantillonnage + raycast), index bassins
   plugins/builtins.ts      7 plugins intégrés (altimétrie, hydrographie, voirie, réseaux/bâtiments 3D, repères, navigation, données Québec)
@@ -205,7 +207,7 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   orthophotos actuelles ; pistes HRDEM/LiDAR, drone SfM, stéréo satellite). `build-imagery.py` garde `derived` hors de
   la liste des sources téléchargées et conserve l’ordre du manifeste (`all_sources`). `npm run imagery:fuse:selftest`
   doit passer ; ne pas mettre de données dérivées dans le dépôt public.
-- **Source HyperMap Master (paramétrable)** : source dérivée `hypermap` (alias de `fusion` dans `config/region.json`, bitmap `imagery-fusion.jpg`) + route `/api/imagery-tile/hypermap/<z>/<x>/<y>` (maxZoom 20) dans `server/overlay-proxy.mjs` : dépôt privé `real` → cache local Google (jamais d'appel Google pour cette source) → Esri → repli z20 quadrant Esri z19 agrandi (`scripts/lib/upscale_tile_quadrant.py`, cache `cache/hd-tiles/hypermap/`) ; rehaussement shader terrain `uMaster*` (`masterProfile` natural/ultra/analytic/custom, `masterSharpness`, `masterContrast`, `masterSaturation`) et contrôles dans *Altimétrie* (57 contrôles au total). Doc : `docs/HYPERMAP_MASTER.md`. Ne pas ajouter d'appel Google amont dans cette source ; conserver le repli Esri et les limites de résolution.
+- **Source HyperMap Master (paramétrable)** : source dérivée `hypermap` (alias de `fusion` dans `config/region.json`, bitmap `imagery-fusion.jpg`) + route `/api/imagery-tile/hypermap/<z>/<x>/<y>` (maxZoom 20) dans `server/overlay-proxy.mjs` : dépôt privé `real` → cache local Google (jamais d'appel Google pour cette source) → Esri → repli z20 quadrant Esri z19 agrandi (`scripts/lib/upscale_tile_quadrant.py`, cache `cache/hd-tiles/hypermap/`) ; rehaussement shader terrain `uMaster*` (`masterProfile` natural/ultra/analytic/custom, `masterSharpness`, `masterContrast`, `masterSaturation`) et contrôles dans *Altimétrie* (60 contrôles au total). Doc : `docs/HYPERMAP_MASTER.md`. Ne pas ajouter d'appel Google amont dans cette source ; conserver le repli Esri et les limites de résolution.
 - **Imagerie multi-sources** : `manifest.imagery.sources` liste 5 mosaïques par défaut (`esri`, `s2cloudless-2025`,
   `s2cloudless-2020`, `gibs`, `usgs`) + `google` en opt-in local + `fusion` dérivée locale (conditions Google Maps, ne pas redistribuer, tuiles
   natives jusqu’à z20, `optIn: true` dans `config/region.json`). `TerrainLayer` garde un cache `Map<id, WebGLTexture>` ; `state.imagerySource`
@@ -258,18 +260,18 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   ±10–30 m). `BuiltinOverlay` affiche `≈ N m` en petits caractères sous le nom quand l’option est active, réserve la
   boîte correspondante et incrémente `waterAltitudesPlaced` ; les rivières/ruisseaux n’affichent pas d’altitude. Le
   permalien encode `lakeAltitudes` comme booléen générique. Ne pas rendre cette option active par défaut. La toponymie OSM est complète pour ce qui est nommé dans OSM, pas la toponymie officielle du Québec.
-- **Calques, ordre de superposition et opacités** : registre unique `src/core/layers.ts` (`LAYERS`,
+- **Végétation 3D reconstituée** : `scripts/data/build_3d_model.py` (`npm run data:3d`) croise l'orthomosaïque fusionnée `data/ortho/montreal-centre.jpg`, le modèle de scène `cache/season-model/season-model.npz` (ligne 0 = sud) et le MNT pour écrire `data/3d-model/vegetation.json` (instances d'arbres lon/lat, hauteur, rayon, port feuillu/conifère, confiance, rang ; sortie locale ignorée par Git, heuristique étiquetée, aucune génération IA). Couche `src/layers/vegetation-layer.ts` : billboards WebGL instanciés, hauteur sur le MNT GPU, occlusion terrain, dessin ≤ 32 km, contrôle `vegetation3d` + curseurs `treeHeightScale` (0,6–1,6×) et `treeDensity` (0–1) dans le plugin réseaux, opacité de calque `vegetationOpacity`. Calque `vegetation` dans le registre (stade WebGL, entre `detail` et `networks`). Ne pas publier la sortie (dérivée de Google local) ; tester FPS et vue Montréal `lon=-73.568&lat=45.4933&dist=0.7&yaw=25&pitch=35`.\n- **Calques, ordre de superposition et opacités** : registre unique `src/core/layers.ts` (`LAYERS`,
   `DEFAULT_LAYER_ORDER`, `parseLayerOrder`, `moveLayerInStage`, `moveLayerRelative`, `overlayIdToLayerId`,
   `layerOpacity`) et spécification `docs/LAYERS.md`. Stades : `terrain` (surimpressions du shader, ordre fixe :
-  HD → Cadastre → GRHQ → LiDAR, opacité seule), `webgl` (5 passes réordonnables : bassins → voirie régionale →
-  détail/bâtiments → réseaux → frontières), `overlay2d` (graticule → libellés → God’s Eye → Realty → mini-carte).
+  HD → Cadastre → GRHQ → LiDAR, opacité seule), `webgl` (6 passes réordonnables : bassins → voirie régionale →
+  détail/bâtiments → végétation 3D → réseaux → frontières), `overlay2d` (graticule → libellés → God’s Eye → Realty → mini-carte).
   L’état `layerOrder` (bas → haut, séparé par virgules) est réordonnable uniquement dans un même stade via
   `moveLayerInStage`/`moveLayerRelative` ; `OverlayManager.draw(frame, order, opacities)` applique l’ordre et
   `ctx.globalAlpha` ; `Renderer.tick` trie les passes WebGL par rang et passe `layerOpacity(state,id)` à
   `BasinLayer.drawOutline`, `VectorLayer.drawRivers/drawRoads/drawBoundaries`, `DetailLayer.draw` (alpha des
   rubans/eau + `uOpacity` bâtiments/eau), `NetworksLayer.draw` ; `TerrainLayer` applique `hdOpacity` à `uHdAlpha`.
   Clés d’opacité : `hdOpacity`, `cadastreOpacity`, `grhqOpacity`, `lidarOpacity`, `basinsOpacity`, `vectorsOpacity`,
-  `detailOpacity`, `networksOpacity`, `boundariesOpacity`, `graticuleOpacity`, `labelsOpacity`, `godsEyeOpacity`,
+  `detailOpacity`, `vegetationOpacity`, `networksOpacity`, `boundariesOpacity`, `graticuleOpacity`, `labelsOpacity`, `godsEyeOpacity`,
   `realtyOpacity`, `minimapOpacity` (tous défaut 1 sauf cadastre 0,70/GRHQ 0,82/LiDAR 0,90). Panneau gauche
   `#layer-panel` (AppUI `renderLayerPanel/buildLayerRow/syncLayerPanel/resetLayerConfiguration`) : sections
   fond/scène 3D/habillage 2D affichées haut → bas, glisser-déposer intra-stade, ↑/↓, curseurs d’opacité, bouton
@@ -374,6 +376,7 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 | MNT 8192×4096, z11 Terrarium | AWS Open Data / Mapzen | `scripts/data/build-dem.py` | `data/dem/height.f16`, `normal.bin`, `meta.json` |
 | Imagerie 8192×4096 (5 sources + Google opt-in + fusion) | Google Satellite z10 ; Esri World Imagery z10 ; EOX Sentinel-2 cloudless 2025/2020 z10 ; NASA GIBS MODIS Terra 2024-09-15 z9 ; USGS NAIP z10 ; fusion dérivée | `scripts/data/build-imagery.py` + `fuse_imagery.py base` | `data/raster/imagery-<id>.jpg`, `imagery-fusion.jpg`, `imagery.json`, `imagery-fusion.json` |
 | Plan sources & détection | Cache HD, dépôt privé, STAC Sentinel-2, modèle de scène | `scripts/data/plan_sources.py` (`npm run sources:plan`) | `cache/source-plan/plan.json`, `sentinel2-scenes.json`, `priority.json` |
+| Végétation 3D reconstituée | Orthomosaïque fusionnée, modèle de scène, MNT | `scripts/data/build_3d_model.py` (`npm run data:3d`) | `data/3d-model/vegetation.json` (instances d'arbres, local) |
 | Modèle de scène saisonnier multi-années | Mosaïques 2020/2025/GIBS/Esri/Google local, MNT, masque d'eau | `scripts/data/build_season_model.py` (`npm run season:model`) | `cache/season-model/season-model.npz` (20 canaux float16) + `index.json` |
 | Orthomosaïque fine locale | tuiles HD en cache | `fuse_imagery.py ortho [--publish]` | `data/ortho/*` + `cache/hd-tiles/fusion/<z>/` |
 | Vecteurs z6–z11 | OpenFreeMap / OpenMapTiles / OSM | `scripts/fetch-vectors.mjs` | `data/vectors/z*.hmpk`, `index.json` |
@@ -405,8 +408,8 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
   score ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 62 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 57 contrôles, occlusion terrain des libellés 2D à vue rasante, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques réordonnables/opacité, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 63 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 60 contrôles, occlusion terrain des libellés 2D à vue rasante, végétation 3D reconstituée, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques réordonnables/opacité, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

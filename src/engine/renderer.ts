@@ -11,6 +11,7 @@ import { HdImageryLayer } from '../layers/hd-imagery-layer';
 import { LAYERS, layerOpacity, parseLayerOrder } from '../core/layers';
 import { DetailLayer, type DetailRequest } from '../layers/detail-layer';
 import { NetworksLayer } from '../layers/networks-layer';
+import { VegetationLayer } from '../layers/vegetation-layer';
 import { Heightfield } from '../sources/heightfield';
 import { fetchBinary, fetchHmpk, fetchImage, fetchJson, pickVectorZoom } from '../sources/dataset';
 import { BasinIndex } from '../sources/basin-index';
@@ -53,6 +54,7 @@ export class HypermapRenderer {
   readonly hdLayer = new HdImageryLayer();
   readonly detailLayer = new DetailLayer();
   readonly networksLayer = new NetworksLayer();
+  readonly vegetationLayer = new VegetationLayer();
   readonly callbacks: RendererCallbacks;
   gl!: WebGL2RenderingContext;
   heightfield!: Heightfield;
@@ -212,6 +214,8 @@ export class HypermapRenderer {
     this.overlayLayer.init(gl, domainDegrees, overlayInfo.sources, notifyData);
     this.hdLayer.init(gl, domainDegrees, overlayInfo.hdImagery ?? { sources: [], maxDistanceKm: 140 }, notifyData);
     this.detailLayer.init(gl, { ...domainDegrees, kLon: this.domain.kLon, kLat: this.domain.kLat, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
+    this.vegetationLayer.init(gl, { ...domainDegrees, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
+    void this.vegetationLayer.load('/data/3d-model/vegetation.json');
     this.networksLayer.init(gl, { ...domainDegrees, widthKm: this.domain.widthKm, heightKm: this.domain.heightKm }, notifyData);
     await this.networksLayer.load({ railways: m.railways?.url, powerLines: m.powerLines?.url, bridges: m.bridges?.url }).catch(() => {});
     this.overlayDirty = true;
@@ -298,6 +302,7 @@ export class HypermapRenderer {
         this.vectors.drawRoads(pack, pose, state, env, op);
       } },
       { id: 'detail', run: () => { this.detailLayer.draw(pose, state, env, layerOpacity(state, 'detail')); if (detailDrawable) this.drawCalls += 1; } },
+      { id: 'vegetation', run: () => { this.vegetationLayer.draw(pose, state, env, layerOpacity(state, 'vegetation')); if (this.vegetationLayer.drawable) this.drawCalls += 1; } },
       { id: 'networks', run: () => { this.networksLayer.draw(pose, state, env, layerOpacity(state, 'networks')); this.drawCalls += 1; } },
       { id: 'boundaries', run: () => { if (pack) { this.vectors.drawBoundaries(pack, pose, state, env, layerOpacity(state, 'boundaries')); this.drawCalls += 6; } } },
     ];
@@ -585,6 +590,8 @@ export class HypermapRenderer {
       this.detailCoversView = false;
     }
   }
+
+  vegetationStatus(): ReturnType<VegetationLayer['status']> { return this.vegetationLayer.status(); }
 
   detailStatus(): ReturnType<DetailLayer['status']> {
     return this.detailLayer.status();

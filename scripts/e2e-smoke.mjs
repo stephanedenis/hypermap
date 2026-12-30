@@ -96,10 +96,10 @@ try {
     fixed: document.querySelectorAll('#layer-list .layer-row.fixed').length,
     reorderable: document.querySelectorAll('#layer-list .layer-row[draggable="true"]').length,
     detailOpacity: window.hypermap.store.get('detailOpacity'),
-    defaultOrder: 'basins,vectors,detail,networks,boundaries,graticule,labels,godseye,realty,minimap',
+    defaultOrder: 'basins,vectors,detail,vegetation,networks,boundaries,graticule,labels,godseye,realty,minimap',
   }));
   const defaultOrder = layerInit.defaultOrder;
-  let layerPanelOk = layerInit.rows === 14 && layerInit.fixed === 4 && layerInit.reorderable === 10 && layerInit.order === defaultOrder && layerInit.detailOpacity === 1;
+  let layerPanelOk = layerInit.rows === 15 && layerInit.fixed === 4 && layerInit.reorderable === 11 && layerInit.order === defaultOrder && layerInit.detailOpacity === 1;
   let layerDetail = `ordre=${layerInit.order}`;
   if (layerPanelOk) {
     await page.locator('[data-layer="networks"] .layer-move[data-move="1"]').click();
@@ -114,7 +114,7 @@ try {
     await page.locator('#layer-reset').click();
     await page.waitForTimeout(220);
     const reset = await page.evaluate(() => ({ order: window.hypermap.store.get('layerOrder'), detailOpacity: window.hypermap.store.get('detailOpacity'), gl: window.hypermap.renderer.gl.getError() }));
-    layerPanelOk = layerPanelOk && upOrder === 'basins,vectors,detail,boundaries,networks,graticule,labels,godseye,realty,minimap' && backOrder === defaultOrder && op.value === 0.5 && /50\s*%/.test(op.text || '') && op.gl === 0 && reset.order === defaultOrder && reset.detailOpacity === 1 && reset.gl === 0;
+    layerPanelOk = layerPanelOk && upOrder === 'basins,vectors,detail,vegetation,boundaries,networks,graticule,labels,godseye,realty,minimap' && backOrder === defaultOrder && op.value === 0.5 && /50\s*%/.test(op.text || '') && op.gl === 0 && reset.order === defaultOrder && reset.detailOpacity === 1 && reset.gl === 0;
     layerDetail = `défaut=${defaultOrder} ; réseaux↑=${upOrder.includes('boundaries,networks')} ; opacité=${op.text} ; reset=${reset.order === defaultOrder && reset.detailOpacity === 1}`;
   }
   check('Calques & transparence : ordre par défaut, réordonnancement et opacité', layerPanelOk, layerDetail);
@@ -452,6 +452,17 @@ try {
   await page.waitForTimeout(1200);
   const occlusion = await page.evaluate(() => { const hm = window.hypermap; const b = hm.renderer.builtinOverlay; return { cities: b.cityLabelsPlaced, water: b.waterLabelsPlaced, peaks: b.peakLabelsPlaced, gl: hm.renderer.gl.getError() }; });
   check('Occlusion terrain : libellés 2D masqués derrière la montagne', Boolean(occlusion.cities === 0 && occlusion.water === 0 && occlusion.peaks === 0 && occlusion.gl === 0), `villes=${occlusion.cities}, eau=${occlusion.water}, sommets=${occlusion.peaks}, gl=${occlusion.gl}`);
+
+  // Végétation 3D reconstituée multi-sources : modèle chargé, calque réordonnable, contrôles densité/hauteur.
+  await page.goto(`${BASE}/?lon=-73.568&lat=45.4933&dist=0.7&yaw=25&pitch=35&immediate=1&imagerySource=hypermap`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
+  await page.waitForFunction(() => window.hypermap.renderer.vegetationStatus().loaded || window.hypermap.renderer.vegetationStatus().error, null, { timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(1000);
+  const vegBefore = await page.evaluate(() => { const hm = window.hypermap; const st = hm.renderer.vegetationStatus(); return { loaded: st.loaded, count: st.count, layer: hm.store.get('layerOrder').split(',').includes('vegetation'), toggle: hm.store.get('vegetation3d'), density: hm.store.get('treeDensity'), height: hm.store.get('treeHeightScale'), gl: hm.renderer.gl.getError() }; });
+  await page.locator('[data-control="networks/treeDensity"] input').evaluate((el) => { el.value = '0.5'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(450);
+  const vegAfter = await page.evaluate(() => { const hm = window.hypermap; return { density: hm.store.get('treeDensity'), gl: hm.renderer.gl.getError(), fps: document.getElementById('stat-fps')?.textContent }; });
+  check('Végétation 3D reconstituée multi-sources : modèle, calque et paramètres', Boolean(vegBefore.loaded && vegBefore.count > 500 && vegBefore.layer && vegBefore.toggle === true && Math.abs(vegBefore.density - 0.85) < 1e-6 && Math.abs(vegBefore.height - 1) < 1e-6 && vegBefore.gl === 0 && Math.abs(vegAfter.density - 0.5) < 1e-6 && vegAfter.gl === 0), `${vegBefore.count} arbres, densité ${vegAfter.density}, ${vegAfter.fps}`);
 
   // Menu de configuration des clés API (🔑) : statuts uniquement, aucun secret prérempli.
   await page.locator('#btn-keys').click();

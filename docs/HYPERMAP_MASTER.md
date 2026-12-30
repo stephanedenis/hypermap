@@ -28,11 +28,16 @@ meilleur matériau disponible et en ajoutant une restitution 3D fine multi-sourc
 
 - Les bâtiments 3D proviennent du détail OpenMapTiles/OSM z14 (hauteurs `render_height`) et sont déjà extrudés avec
   occlusion terrain.
-- La **végétation 3D reconstituée** est la prochaine brique : script `scripts/data/build_3d_model.py` (`npm run data:3d`)
-  qui croise plusieurs sources d'un même lieu (orthomosaïque fusionnée, modèle de scène multi-années, MNT, dépôt privé)
-  pour produire des instances d'arbres (position, hauteur, rayon, espèce/port, confiance) dans
-  `data/3d-model/vegetation-<zone>.json`, puis couche WebGL instanciée paramétrable (densité, échelle de hauteur,
-  opacité). Cette section sera complétée à l'étape suivante.
+- La **végétation 3D reconstituée** est livrée : `scripts/data/build_3d_model.py` (`npm run data:3d`) croise plusieurs
+  sources de la même emprise — orthomosaïque fusionnée haute résolution (verdure locale, luminance, rugosité de
+  couronnes), modèle de scène multi-années (végétation, canopée, eau, altitude, pente, confiance) et MNT — pour
+  produire des instances d'arbres (lon/lat, hauteur, rayon, port feuillu/conifère, confiance, rang) dans
+  `data/3d-model/vegetation.json` (zone Montréal centre ; 1 587 arbres, 241 Ko au dernier build, sortie locale ignorée
+  par Git).
+- La couche WebGL **Végétation 3D** (`src/layers/vegetation-layer.ts`) dessine des billboards procéduraux instanciés,
+  hauteur issue du MNT GPU, occlusion terrain dans le shader, distance ≤ 32 km. Elle est réordonnable dans le stade
+  WebGL, possède son opacité (`vegetationOpacity`) et trois contrôles dans *Réseaux, bâtiments 3D* :
+  activation, **échelle des arbres** (0,6–1,6×) et **densité** (0–100 %, filtrage déterministe par rang).
 
 ## 3. Limites et honnêteté
 
