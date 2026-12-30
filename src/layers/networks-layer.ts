@@ -1,6 +1,7 @@
 // Réseaux régionaux statiques drapés sur le relief : chemins de fer et lignes électriques
 // (packs data/vectors/railways.json et power-lines.json, issus d'OpenMapTiles/OSM/Overpass).
 import { createProgram, getUniforms, hexToRgba, type UniformMap } from '../engine/gl';
+import { TERRAIN_OCCLUSION_FRAGMENT } from './terrain-occlusion';
 import type { CameraPose } from '../core/camera';
 import type { AppState } from '../types';
 import type { RenderEnv } from './vector-layer';
@@ -34,8 +35,13 @@ uniform vec4 uColor;
 uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform sampler2D uHeight;
+uniform vec2 uDomainKm;
+uniform float uExag;
 out vec4 outColor;
+${TERRAIN_OCCLUSION_FRAGMENT}
 void main() {
+  if (terrainOccluded(vWorld) > 0.5) discard;
   float dist = distance(vWorld, uCameraPos);
   float fog = clamp(1.0 - exp(-dist * uFogDensity), 0.0, 0.7);
   outColor = vec4(mix(uColor.rgb, uFogColor, fog * 0.55), uColor.a);

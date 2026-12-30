@@ -346,11 +346,30 @@ export class HypermapRenderer {
       this.overlayVisibleSig = viewSig;
       this.overlayVisibleAt = nowMs;
     }
+    // Test d'occlusion des libellés 2D par le relief : ligne de vue caméra→point échantillonnée sur le MNT.
+    // Désactivé en vue quasi verticale (pitch ≥ 58°) où le relief ne masque pas les libellés, pour économiser le CPU.
+    const terrainOccluded = (wx: number, wy: number, wz: number): boolean => {
+      if (pose.pitch >= 58) return false;
+      const cam = pose.position;
+      const dx = wx - cam[0], dy = wy - cam[1], dz = wz - cam[2];
+      if (Math.hypot(dx, dy, dz) < 0.05) return false;
+      const margin = 0.0012 * Math.max(1, exag);
+      for (let i = 1; i <= 16; i++) {
+        const t = 0.035 + (0.90 - 0.035) * (i / 16);
+        const qx = cam[0] + dx * t, qy = cam[1] + dy * t, qz = cam[2] + dz * t;
+        const u = qx / domain.widthKm, v = qy / domain.heightKm;
+        if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+        if (self.heightfield.sampleUV(u, v) * 0.001 * exag > qz + margin) return true;
+      }
+      return false;
+    };
     const project = (lon: number, lat: number, liftMeters = 0) => {
       const x = (lon - domain.west) * domain.kLon, y = (lat - domain.south) * domain.kLat;
       const z = (self.heightfield.sampleUV((lon - domain.west) / (domain.east - domain.west), (lat - domain.south) / (domain.north - domain.south)) + liftMeters) * 0.001 * exag;
       const p = projectWorld(pose, pose.viewProj, x, y, z, self.cssWidth, self.cssHeight);
-      return { x: p.x, y: p.y, visible: p.visible && p.x > -2000 && p.x < self.cssWidth + 2000 && p.y > -2000 && p.y < self.cssHeight + 2000, depth: p.ndcZ };
+      const visible = p.visible && p.x > -2000 && p.x < self.cssWidth + 2000 && p.y > -2000 && p.y < self.cssHeight + 2000;
+      const occluded = visible ? terrainOccluded(x, y, z) : false;
+      return { x: p.x, y: p.y, visible, depth: p.ndcZ, occluded };
     };
     return {
       width: this.cssWidth, height: this.cssHeight, dpr: this.dpr, time: this.time, dt, pose, state, domain,

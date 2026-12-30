@@ -1,4 +1,5 @@
 import { createProgram, getUniforms, hexToRgba, type UniformMap } from '../engine/gl';
+import { TERRAIN_OCCLUSION_FRAGMENT } from './terrain-occlusion';
 import type { CameraPose } from '../core/camera';
 import type { AppState, LineRange, VectorPackMeta } from '../types';
 import { fetchHmpk } from '../sources/dataset';
@@ -58,7 +59,12 @@ uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 out vec4 outColor;
+uniform sampler2D uHeight;
+uniform vec2 uDomainKm;
+uniform float uExag;
+${TERRAIN_OCCLUSION_FRAGMENT}
 void main() {
+  if (terrainOccluded(vWorld) > 0.5) discard;
   if (uDashOn > 0.0) {
     float t = mod(vArc, uDashOn + uDashOff);
     if (t > uDashOn) discard;

@@ -2,6 +2,7 @@
 // pour la zone autour de la cible. Les géométries sont converties en rubans GPU drapés sur le terrain
 // (même principe que VectorLayer) et les libellés sont exposés à BuiltinOverlay (qui donne priorité aux villes).
 import { createProgram, getUniforms, hexToRgba, type UniformMap } from '../engine/gl';
+import { TERRAIN_OCCLUSION_FRAGMENT } from './terrain-occlusion';
 import type { CameraPose } from '../core/camera';
 import type { AppState } from '../types';
 import type { RenderEnv } from './vector-layer';
@@ -76,7 +77,12 @@ uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uOpacity;
 out vec4 outColor;
+uniform sampler2D uHeight;
+uniform vec2 uDomainKm;
+uniform float uExag;
+${TERRAIN_OCCLUSION_FRAGMENT}
 void main() {
+  if (terrainOccluded(vWorld) > 0.5) discard;
   float dist = distance(vWorld, uCameraPos);
   float fog = clamp(1.0 - exp(-dist * uFogDensity), 0.0, 0.7);
   vec3 c = vec3(0.06, 0.22, 0.35);
@@ -114,7 +120,12 @@ uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 out vec4 outColor;
+uniform sampler2D uHeight;
+uniform vec2 uDomainKm;
+uniform float uExag;
+${TERRAIN_OCCLUSION_FRAGMENT}
 void main() {
+  if (terrainOccluded(vWorld) > 0.5) discard;
   float dist = distance(vWorld, uCameraPos);
   float fog = clamp(1.0 - exp(-dist * uFogDensity), 0.0, 0.7);
   outColor = vec4(mix(uColor.rgb, uFogColor, fog * 0.55), uColor.a);
@@ -159,7 +170,11 @@ uniform float uFogDensity;
 uniform float uExag;
 uniform float uOpacity;
 out vec4 outColor;
+uniform sampler2D uHeight;
+uniform vec2 uDomainKm;
+${TERRAIN_OCCLUSION_FRAGMENT}
 void main() {
+  if (terrainOccluded(vWorld) > 0.5) discard;
   vec3 n = normalize(vNormal);
   float lambert = 0.5 + 0.5 * abs(dot(n, normalize(uSun)));
   float roof = smoothstep(0.5, 0.9, n.z);

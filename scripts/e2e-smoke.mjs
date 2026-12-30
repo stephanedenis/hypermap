@@ -434,6 +434,15 @@ try {
   const searchSelected = await page.evaluate(() => { const hm = window.hypermap; const pin = hm.renderer.builtinOverlay.searchPin; const cam = hm.renderer.camera.getState(); return { pin, cam, value: document.getElementById('search-input').value, resultsHidden: document.getElementById('search-results').classList.contains('hidden') }; });
   check('Sélection d’un résultat de recherche : caméra et repère', Boolean(chosen && searchSelected.pin && Math.abs(searchSelected.pin.lon - chosen.lon) < 1e-5 && Math.abs(searchSelected.pin.lat - chosen.lat) < 1e-5 && Math.abs(searchSelected.cam.lat - chosen.lat) < 0.25 && Math.abs(searchSelected.cam.lon - chosen.lon) < 0.35 && searchSelected.resultsHidden && searchSelected.value === chosen.name), chosen ? `${chosen.name} → repère ${searchSelected.pin?.lat?.toFixed(3)}° N, ${Math.abs(searchSelected.pin?.lon || 0).toFixed(3)}° O, caméra ${searchSelected.cam.lat.toFixed(3)}, ${searchSelected.cam.lon.toFixed(3)}` : 'aucun résultat sélectionnable');
 
+  // Occlusion terrain : à vue rasante (pitch 8°, montagne au premier plan), les libellés 2D des lieux
+  // situés derrière la crête ne doivent pas être dessinés par-dessus le relief.
+  await page.goto(`${BASE}/?lon=-73.1482&lat=45.52961&dist=0.1&yaw=-24.6&pitch=8&immediate=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.hypermap && document.getElementById('boot').classList.contains('done'), null, { timeout: 90000 });
+  await page.waitForFunction(() => { const d = window.hypermap.renderer.detailStatus(); return d.active || d.error; }, null, { timeout: 45000 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  const occlusion = await page.evaluate(() => { const hm = window.hypermap; const b = hm.renderer.builtinOverlay; return { cities: b.cityLabelsPlaced, water: b.waterLabelsPlaced, peaks: b.peakLabelsPlaced, gl: hm.renderer.gl.getError() }; });
+  check('Occlusion terrain : libellés 2D masqués derrière la montagne', Boolean(occlusion.cities === 0 && occlusion.water === 0 && occlusion.peaks === 0 && occlusion.gl === 0), `villes=${occlusion.cities}, eau=${occlusion.water}, sommets=${occlusion.peaks}, gl=${occlusion.gl}`);
+
   // Menu de configuration des clés API (🔑) : statuts uniquement, aucun secret prérempli.
   await page.locator('#btn-keys').click();
   await page.waitForFunction(() => { const el = document.getElementById('keys-content'); return el && /REALTYAPI_KEY/.test(el.textContent || '') && /FIRMS_MAP_KEY/.test(el.textContent || ''); }, null, { timeout: 10000 }).catch(() => {});

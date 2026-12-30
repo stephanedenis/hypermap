@@ -89,7 +89,7 @@ export class BuiltinOverlay {
         if (!allowed(p) || !inView(p.lon, p.lat)) continue;
         attempts++;
         const pr = frame.project(p.lon, p.lat, 0);
-        if (!pr.visible || pr.x < 30 || pr.x > w - 30 || pr.y < 80 || pr.y > h - 60) { rejected++; continue; }
+        if (!pr.visible || pr.occluded || pr.x < 30 || pr.x > w - 30 || pr.y < 80 || pr.y > h - 60) { rejected++; continue; }
         const cls = p.cls;
         const isCity = cls === 'city', isTown = cls === 'town', isVillage = cls === 'village', isHamlet = cls === 'hamlet';
         const size = isCity ? 14 : isTown ? 12.5 : isVillage ? 11.2 : isHamlet ? 10.2 : cls === 'locality' ? 9.6 : 9.2;
@@ -137,7 +137,7 @@ export class BuiltinOverlay {
         if (!inView(p.lon, p.lat)) continue;
         attempts++;
         const pr = frame.project(p.lon, p.lat, 0);
-        if (!pr.visible || pr.x < 30 || pr.x > w - 30 || pr.y < 80 || pr.y > h - 60) { rejected++; continue; }
+        if (!pr.visible || pr.occluded || pr.x < 30 || pr.x > w - 30 || pr.y < 80 || pr.y > h - 60) { rejected++; continue; }
         const isHill = p.cls === 'hill';
         const label = p.ele > 0 ? `${p.name} · ${formatNumberFr(p.ele)} m` : p.name;
         const size = isHill ? 10 : 10.6;
@@ -197,7 +197,7 @@ export class BuiltinOverlay {
         if (!inView(lon, lat)) return 0;
         if ((nameCount.get(name) ?? 0) >= 1) return 0;
         const pr = frame.project(lon, lat, 0);
-        if (!pr.visible || pr.x < 36 || pr.x > w - 96 || pr.y < 80 || pr.y > h - 60) return 1;
+        if (!pr.visible || pr.occluded || pr.x < 36 || pr.x > w - 96 || pr.y < 80 || pr.y > h - 60) return 1;
         const big = score >= 55;
         const size = kind === 'stream' || cls === 'pond' ? 9.3 : big ? 11 : 10;
         // Option « Altitudes des lacs » : altitude estimée sous le nom (lacs, réservoirs, étangs ; pas les rivières).
@@ -266,7 +266,7 @@ export class BuiltinOverlay {
           if (label.areaKm2 < 1500 && z < 10) continue;
           const [lon, lat] = [frame.domain.west + label.u * (frame.domain.east - frame.domain.west), frame.domain.south + label.v * (frame.domain.north - frame.domain.south)];
           const pr = frame.project(lon, lat, 0);
-          if (!pr.visible || pr.x < 50 || pr.x > w - 50 || pr.y < 85 || pr.y > h - 65) continue;
+          if (!pr.visible || pr.occluded || pr.x < 50 || pr.x > w - 50 || pr.y < 85 || pr.y > h - 65) continue;
           const text = label.name.toUpperCase();
           const tw = ctx.measureText(text).width;
           if (!reserve(pr.x, pr.y, tw, 11, 'center')) continue;
@@ -335,7 +335,7 @@ export class BuiltinOverlay {
         const seen = nameCount.get(r.name) ?? 0;
         if (seen >= 1) continue;
         const pr = frame.project(r.lon, r.lat, 0);
-        if (!pr.visible || pr.x < leftBound || pr.x > rightBound || pr.y < topBound || pr.y > bottomBound) continue;
+        if (!pr.visible || pr.occluded || pr.x < leftBound || pr.x > rightBound || pr.y < topBound || pr.y > bottomBound) continue;
         const size = isWater ? 9.8 : tier === 0 ? 10.2 : tier === 2 ? 9.6 : 10;
         ctx.font = isWater ? `italic 600 ${size}px ${FONT_STACK}` : `${tier === 0 ? 650 : 600} ${size}px ${FONT_STACK}`;
         const tw = ctx.measureText(r.name).width;

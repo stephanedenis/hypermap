@@ -1,4 +1,5 @@
 import { createProgram, getUniforms, type UniformMap } from '../engine/gl';
+import { TERRAIN_OCCLUSION_FRAGMENT } from './terrain-occlusion';
 import type { CameraPose } from '../core/camera';
 import type { AppState, BasinLabelsMeta, RawHmpk } from '../types';
 import { fetchHmpk, fetchJson } from '../sources/dataset';
@@ -42,7 +43,12 @@ uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 out vec4 outColor;
+uniform sampler2D uHeight;
+uniform vec2 uDomainKm;
+uniform float uExag;
+${TERRAIN_OCCLUSION_FRAGMENT}
 void main() {
+  if (terrainOccluded(vWorld) > 0.5) discard;
   float dist = distance(vWorld, uCameraPos);
   float fog = clamp(1.0 - exp(-dist * uFogDensity), 0.0, 0.7);
   vec3 col = mix(vColor.rgb, uFogColor, fog * 0.55);

@@ -150,4 +150,11 @@ export interface BasinPolygon { hybasId: number; name: string | null; areaKm2: n
 export interface BasinLabelsMeta { level: number; attribution: string; labels: BasinLabel[]; polygons: BasinPolygon[] }
 export interface RawHmpk { meta: any; buffer: ArrayBuffer; binStart: number }
 
-export interface ProjectedPoint { x: number; y: number; visible: boolean; depth: number }
+export interface ProjectedPoint {
+  x: number;
+  y: number;
+  visible: boolean;
+  depth: number;
+  /** Vrai si le relief masque ce point depuis la caméra (libellés 2D masqués). */
+  occluded?: boolean;
+}

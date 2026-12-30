@@ -42,7 +42,7 @@ commercial. Le dépôt est **public** : pas de secrets, de courriels personnels 
 | `npm test` | Tests unitaires Vitest (`tests/unit/*.test.ts`) |
 | `npm run typecheck` | `tsc --noEmit` (inclut `tests/` et `src/plugin-api.ts`) |
 | `npm run build` | Typecheck + bundle Vite dans `dist/` |
-| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 60 vérifications) |
+| `npm run test:e2e` | Smoke test complet sur le serveur de production (Chrome headless, 61 vérifications) |
 | `npm run cache:stats` | Statistiques du cache local `cache/` (catégories, fichiers, taille) |
 | `npm run cache:preload -- --preset <id> --dist <km> [--cadastre --grhq --lidar]` | Précharge une vue (imagerie HD, détail, couches, lots) dans `cache/` via le vrai client headless |
 | `npm run cache:clear -- --yes` | Purge le cache local `cache/` |
@@ -123,6 +123,7 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   marche d'horizon (7 échantillons vers le soleil), assombrissement des pentes rasantes, occlusion de contact et
   contour de silhouette des bâtiments (shader `BUILDING_FRAGMENT`). Vérifier 60 FPS et l'absence de crénelage à
   `dist=0.12` (Google z20) et aux vues montagneuses.
+- **Occlusion terrain (libellés 2D et géométrie 3D)** : `Renderer` expose `ProjectedPoint.occluded` (`src/engine/renderer.ts`, test de ligne de vue MNT sur 16 échantillons, désactivé au-delà de pitch 58°) ; `BuiltinOverlay` masque les libellés villes/montagnes/eau/bassins/rues dont le point est caché par le relief (le repère de recherche reste visible). Les shaders de fragments 3D (`DetailLayer` rubans/eau/bâtiments, `NetworksLayer`, `VectorLayer`, `BasinLayer`) importent `TERRAIN_OCCLUSION_FRAGMENT` (`src/layers/terrain-occlusion.ts`) qui échantillonne le MNT le long du rayon caméra→fragment (12 pas) et `discard` si le relief dépasse le rayon : cela masque les rubans/objets situés derrière une crête (maillage LOD, lift des ponts, précision de profondeur) sans cacher les ponts réellement visibles au-dessus de la silhouette. Ne pas retirer ces tests sans vérifier la vue `lon=-73.1482&lat=45.52961&dist=0.1&yaw=-24.6&pitch=8` et les FPS (60 FPS en 1600×1000, 4K ≈ 41 FPS headless).
 - **Ponts et soulèvements (lifts)** : `scripts/fetch-bridges.mjs` extrait les ponts `brunnel=bridge` des tuiles z11 →
   `data/vectors/bridges.json` (4 113 tabliers : 652 routiers, 3 461 ferroviaires, 544 km ; manifest.bridges) ; `NetworksLayer`
   les dessine surélevés (~6,5 m) et `DetailLayer` extrait les ponts z12–z14 dans `data.bridges` (clés `road:…`/`rail:…`,
@@ -403,8 +404,8 @@ de référence (Jacques-Cartier, Tremblant, Washington), packs et fichiers.
   score ; échelle non linéaire d’exagération (5× au centre) ; calques : registre, ordre par défaut, opacités, déplacements intra-stade, overlays 2D ; RealtyAPI : construction des requêtes Centris/Realtor, normalisation des annonces/réponses ; configuration des
   clés : écriture .env préservant le reste, validation/liste blanche ; permalien :
   encodage/lecture des réglages et aller-retour).
-- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 60 points
-  (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques réordonnables/opacité, 5 sources
+- `npm run test:e2e` : lance le serveur de production sur le port 4199, pilote Chrome headless et vérifie 61 points
+  (WebGL2 matériel, 12 plugins / 11 groupes / 53 contrôles, occlusion terrain des libellés 2D à vue rasante, rails/lignes électriques/sentiers/bâtiments 3D, ponts/tabliers surélevés, panneau ⚖ licences/fonctionnalités, menu 🔑 clés API, plugin RealtyAPI + proxy protégé, toponymie complète chargée, noms d’eau désactivables et altitudes des lacs optionnelles, calques réordonnables/opacité, 5 sources
   d’imagerie (+ Google opt-in si présent) et changement à chaud, cache local/panneau 💾, fiche de lot cadastral au clic,
   recherche intelligente (suggestions locales, sélection avec repère/caméra), couches Données Québec via le proxy,
   imagerie HD en tuiles natives z16 et découplée,

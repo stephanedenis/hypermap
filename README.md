@@ -153,6 +153,10 @@ sous le curseur.
 
 *Orthomosaïque locale **ultra-précise** (Google z18 + Esri z16, recalage par corrélation de phase, correction du vignettage radial par tuile, harmonisation couleur, raccords fondus) publiée comme tuiles HD de la source `fusion` ; bâtiments 3D, rues et libellés restent superposés.*
 
+### Occlusion terrain : libellés 2D et détails 3D derrière les montagnes
+
+Les libellés 2D (villes, montagnes, eau, bassins, rues) sont testés par ligne de vue sur le MNT : ceux dont le lieu est caché par une crête ne sont plus dessinés par-dessus le relief. Les rubans et bâtiments 3D (`DetailLayer`, `NetworksLayer`, `VectorLayer`, `BasinLayer`) appliquent le même test d’occlusion dans leurs shaders de fragments : les routes, rails, ponts et bâtiments situés derrière une montagne sont masqués, tandis que les ponts réellement visibles au-dessus de la silhouette restent affichés. Le repère de recherche reste toujours visible.
+
 ### Calques, ordre de superposition et transparence
 
 Le menu gauche contient un panneau **Calques & transparence** : fond (shader terrain, ordre fixe), calques
@@ -569,7 +573,7 @@ reproductible.
 npm test             # 49 tests unitaires Vitest
 npm run typecheck    # TypeScript strict
 npm run build        # typecheck + bundle Vite
-npm run test:e2e     # 60 vérifications de bout en bout dans Chrome (serveur de production)
+npm run test:e2e     # 61 vérifications de bout en bout dans Chrome (serveur de production)
 npm run data:verify  # intégrité des données + altitudes de référence
 ```
 
