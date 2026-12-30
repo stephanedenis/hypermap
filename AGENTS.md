@@ -278,10 +278,11 @@ cache/                     cache local hors-ligne (hd-tiles, fusion-quadtree, ov
   Réinitialiser. `tests/unit/layers.test.ts` et le contrôle e2e « Calques & transparence » valident le tout ; ne pas
   casser le contrat de stade (fond toujours dessous, 2D toujours dessus).
 - **Approvisionnement images et détection d’objets** : `scripts/data/plan_sources.py` (`npm run sources:plan`)
-  écrit `cache/source-plan/{plan,sentinel2-scenes,priority}.json` : audit de couverture HD z≥16 (grille 64×32),
-  dépôt privé, mosaïques, modèle de scène ; découverte STAC légère (métadonnées seulement, Planetary Computer
-  Sentinel-2 L2A, 24 mois, nuages <25 %, date/heure/soleil/nuages) ; priorités de détection par classe dérivées du
-  modèle de scène. Catalogue des sources ouvertes/commerciales, droits, cadence, boucle d’acquisition continue,
+  écrit `cache/source-plan/{plan,sentinel2-scenes,sentinel1-scenes,priority}.json` + `history.jsonl` : audit de
+  couverture HD z≥16 (grille 64×32), dépôt privé, mosaïques, modèle de scène, modèles 3D locaux ; découverte STAC
+  légère (métadonnées seulement, Planetary Computer Sentinel-2 L2A 24 mois nuages <25 % avec date/heure/soleil et
+  Sentinel-1 RTC 120 jours) ; file `priorityCells` (12 cellules hors couverture classées par signaux urbain/végétation/
+  changement/eau avec sources et actions) ; priorités de détection par classe ; historique 200 entrées. Catalogue des sources ouvertes/commerciales, droits, cadence, boucle d’acquisition continue,
   cibles/modèles de détection et garde-fous : `docs/SOURCE_STRATEGY.md`. Ne jamais télécharger massivement sans
   accord ni publier Google/données tierces ; cache `source-plan` ignoré par Git.
 - **Saisonnalité : reconstitution IA (pas un filtre)** : le filtre saisonnier par shader (`season`, `uSeason`,
@@ -375,7 +376,7 @@ Données de base dans `data/` (générées, ignorées) ; cache local d’exécut
 |---|---|---|---|
 | MNT 8192×4096, z11 Terrarium | AWS Open Data / Mapzen | `scripts/data/build-dem.py` | `data/dem/height.f16`, `normal.bin`, `meta.json` |
 | Imagerie 8192×4096 (5 sources + Google opt-in + fusion) | Google Satellite z10 ; Esri World Imagery z10 ; EOX Sentinel-2 cloudless 2025/2020 z10 ; NASA GIBS MODIS Terra 2024-09-15 z9 ; USGS NAIP z10 ; fusion dérivée | `scripts/data/build-imagery.py` + `fuse_imagery.py base` | `data/raster/imagery-<id>.jpg`, `imagery-fusion.jpg`, `imagery.json`, `imagery-fusion.json` |
-| Plan sources & détection | Cache HD, dépôt privé, STAC Sentinel-2, modèle de scène | `scripts/data/plan_sources.py` (`npm run sources:plan`) | `cache/source-plan/plan.json`, `sentinel2-scenes.json`, `priority.json` |
+| Plan sources & détection | Cache HD, dépôt privé, STAC Sentinel-2/Sentinel-1, modèle de scène, modèles 3D | `scripts/data/plan_sources.py` (`npm run sources:plan`) | `cache/source-plan/plan.json`, `sentinel2-scenes.json`, `sentinel1-scenes.json`, `priority.json`, `history.jsonl` |
 | Végétation 3D reconstituée | Orthomosaïque fusionnée, modèle de scène, MNT | `scripts/data/build_3d_model.py` (`npm run data:3d`) | `data/3d-model/vegetation.json` (instances d'arbres, local) |
 | Bâtiments 3D colorés | Empreintes/hauteurs OSM z14 + orthomosaïque fusionnée | `scripts/data/build_3d_buildings.mjs` + `sample_building_colors.py` (`npm run data:3d`) | `data/3d-model/buildings.json` (local) |
 | Modèle de scène saisonnier multi-années | Mosaïques 2020/2025/GIBS/Esri/Google local, MNT, masque d'eau | `scripts/data/build_season_model.py` (`npm run season:model`) | `cache/season-model/season-model.npz` (20 canaux float16) + `index.json` |
